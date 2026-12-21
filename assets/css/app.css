@@ -1280,3 +1280,40 @@ a:hover { text-decoration-color: var(--ink); }
   .loader.is-completing .loader__bar,
   .loader.is-completing .loader__foot { animation-duration: 1ms !important; }
 }
+
+/* Keep floating atlas controls inside iPad/iPhone safe areas. */
+.topbar {
+  padding-left: calc(var(--gutter) + env(safe-area-inset-left, 0px));
+  padding-right: calc(var(--gutter) + env(safe-area-inset-right, 0px));
+}
+.chips {
+  left: calc(var(--gutter) + env(safe-area-inset-left, 0px));
+  right: calc(var(--gutter) + env(safe-area-inset-right, 0px));
+}
+.mapcontrols { right: calc(var(--gutter) + env(safe-area-inset-right, 0px)); }
+.credits { left: calc(var(--gutter) + env(safe-area-inset-left, 0px)); }
+.panel { right: calc(var(--gutter) + env(safe-area-inset-right, 0px)); }
+.player {
+  padding-left: calc(var(--gutter) + env(safe-area-inset-left, 0px));
+  padding-right: calc(var(--gutter) + env(safe-area-inset-right, 0px));
+}
+@media (min-width: 701px) {
+  .panel {
+    width: min(var(--panel-w), calc(100vw - var(--gutter) - var(--gutter) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+    bottom: calc(var(--bar-h) + 20px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (max-width: 700px) {
+  .panel {
+    left: env(safe-area-inset-left, 0px);
+    right: env(safe-area-inset-right, 0px);
+  }
+  .panel__body {
+    padding-bottom: calc(var(--bar-h) + env(safe-area-inset-bottom, 0px) + 16px);
+  }
+}
+@media (min-width: 701px) {
+  .app.panel-open .mapcontrols {
+    right: calc(var(--gutter) + var(--panel-w) + 14px + env(safe-area-inset-right, 0px));
+  }
+}

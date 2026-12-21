@@ -279,6 +279,9 @@ export class StationMap {
   zoomOut() { this.map.zoomOut({ duration: this.reduced ? 0 : 320 }); }
 
   getBoundsStations(fn) {
+    if (!this.map || !this.loaded) {
+      return fn({ west: -180, south: -85, east: 180, north: 85 });
+    }
     const b = this.map.getBounds();
     return fn({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() });
   }

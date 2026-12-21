@@ -111,17 +111,35 @@ export function countryCount() {
   return Object.keys(countries).length;
 }
 
+function stationFeature(station) {
+  return {
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [station.lon, station.lat] },
+    // Keep map payloads lean; station names and stream metadata stay in the
+    // local station index and are only materialized in the UI when selected.
+    properties: { id: station.id, g: station.genre }
+  };
+}
+
 export function toGeoJSON() {
+  return { type: 'FeatureCollection', features: stations.map(stationFeature) };
+}
+
+// Build features in frame-sized batches so the loader can paint its last
+// progress updates and iPads don't get a long main-thread freeze.
+export async function toGeoJSONAsync(onProgress = () => {}, batchSize = 900) {
   const features = new Array(stations.length);
-  for (let i = 0; i < stations.length; i++) {
-    const s = stations[i];
-    features[i] = {
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
-      // Keep map payloads lean; station names and stream metadata stay in the
-      // local station index and are only materialized in the UI when selected.
-      properties: { id: s.id, g: s.genre }
-    };
+  const total = stations.length;
+  for (let start = 0; start < total; start += batchSize) {
+    const end = Math.min(total, start + batchSize);
+    for (let i = start; i < end; i++) features[i] = stationFeature(stations[i]);
+    onProgress(total ? end / total : 1);
+    if (end < total) {
+      await new Promise((resolve) => {
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+        else setTimeout(resolve, 0);
+      });
+    }
   }
   return { type: 'FeatureCollection', features };
 }

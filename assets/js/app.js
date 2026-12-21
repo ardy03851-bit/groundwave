@@ -2,7 +2,7 @@
 
 import {
   loadData, stations, searchStations, nearestStations, stationsInBounds,
-  randomStation, GENRES, genreLabel, genreCount, countryCount, toGeoJSON
+  randomStation, GENRES, genreLabel, genreCount, countryCount, toGeoJSONAsync
 } from './data.js';
 import { StationMap } from './map.js';
 import { RadioPlayer } from './player.js';
@@ -57,6 +57,7 @@ let viz = null;
 let liquid = null;
 let paperLoader = null;
 let radioLogo = null;
+let pendingMapData = null;
 let loaderFinishTimer = null;
 let pulseTimer = null;
 let toastTimer = null;
@@ -136,8 +137,14 @@ async function boot() {
     return;
   }
 
-  setProgress(0.94, 'Plotting transmitters');
-  map.setData(toGeoJSON());
+  try {
+    pendingMapData = await toGeoJSONAsync((fraction) => {
+      setProgress(0.91 + fraction * 0.08, 'Plotting transmitters');
+    });
+  } catch (err) {
+    showLoadError(err);
+    return;
+  }
   map.setGenre('all');
 
   buildChips();
@@ -194,6 +201,26 @@ function finishLoaderTransition() {
     const effect = paperLoader;
     paperLoader = null;
     effect.destroy();
+  }
+  scheduleMapData();
+}
+
+function scheduleMapData() {
+  if (!map || !pendingMapData) return;
+  const geojson = pendingMapData;
+  pendingMapData = null;
+  const apply = () => {
+    try {
+      map.setData(geojson);
+      map.setGenre(state.genre);
+    } catch (err) {
+      console.warn('Station markers could not be drawn yet', err);
+    }
+  };
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(apply, { timeout: 700 });
+  } else {
+    setTimeout(apply, 80);
   }
 }
 
