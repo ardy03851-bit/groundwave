@@ -17,6 +17,9 @@
    The audio side is owned by RadioPlayer; this module only asks for the switch. */
 
 const PROBE_TIMEOUT = 9000;
+/* A picture that stops arriving: first called a stall, then called a loss. */
+const STALL_AFTER = 7000;
+const STALL_GRACE = 6000;
 const HLS_TYPES = ['application/vnd.apple.mpegurl', 'application/x-mpegURL', 'audio/mpegurl'];
 const HLS_EXT = ['hls', 'playlist'];
 
@@ -63,7 +66,16 @@ export class LiveVideo {
     this.message = '';
     this.onState = typeof onState === 'function' ? onState : null;
     this._timer = null;
+    this._stall = null;
     this._listeners = [];
+  }
+
+  /* What the picture actually is: size, and the stream's own timing hint when
+     the browser exposes one. Never a promise about quality. */
+  _pictureLabel(el) {
+    const size = el.videoWidth > 0 ? `${el.videoWidth}×${el.videoHeight}` : 'Live';
+    const height = el.videoHeight > 0 ? `${el.videoHeight}p` : '';
+    return height && el.videoHeight >= 720 ? `${size} · ${height} live` : `${size} live`;
   }
 
   _set(state, message = '') {
@@ -131,17 +143,32 @@ export class LiveVideo {
     }
 
     return new Promise((resolve) => {
+      /* Once there is a picture, the stream has to keep arriving. A stall is
+         called a stall; a stall that never ends is called a loss. */
+      const armWatchdog = () => {
+        clearTimeout(this._stall);
+        this._stall = setTimeout(() => {
+          if (this.state !== 'video') return;
+          this._set('buffering', 'Buffering…');
+          this._stall = setTimeout(() => {
+            if (this.state === 'buffering') this._set('error', 'The picture stopped.');
+          }, STALL_GRACE);
+        }, STALL_AFTER);
+      };
+      this._armWatchdog = armWatchdog;
+
       const done = (state, message) => {
         clearTimeout(this._timer);
         this._timer = null;
         this._set(state, message);
+        if (state === 'video') armWatchdog();
         resolve(state);
       };
 
       this._on(el, 'loadedmetadata', () => {
         /* The only proof that matters. */
         if (el.videoWidth > 0 && el.videoHeight > 0) {
-          done('video', `${el.videoWidth}×${el.videoHeight} live`);
+          done('video', this._pictureLabel(el));
         } else {
           done('audio', 'Sound only — no picture in this stream.');
         }
@@ -150,10 +177,20 @@ export class LiveVideo {
         done('error', 'The stream would not start.');
       });
       this._on(el, 'stalled', () => {
-        if (this.state === 'video') this._set('buffering', 'Buffering…');
+        if (this.state === 'video') {
+          this._set('buffering', 'Buffering…');
+          armWatchdog();
+        }
+      });
+      this._on(el, 'waiting', () => {
+        if (this.state === 'video' || this.state === 'buffering') this._set('buffering', 'Buffering…');
+      });
+      this._on(el, 'timeupdate', () => {
+        if (this.state === 'video') armWatchdog();
       });
       this._on(el, 'playing', () => {
-        if (this.state === 'buffering') this._set('video', this.message);
+        if (this.state === 'buffering') this._set('video', this._pictureLabel(el));
+        armWatchdog();
       });
 
       this._timer = setTimeout(() => {
@@ -187,6 +224,8 @@ export class LiveVideo {
   stop() {
     clearTimeout(this._timer);
     this._timer = null;
+    clearTimeout(this._stall);
+    this._stall = null;
     this._off();
     const el = this.video;
     if (el) {

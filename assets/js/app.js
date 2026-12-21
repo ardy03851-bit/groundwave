@@ -640,7 +640,7 @@ function setVideoUI(name) {
     stage.classList.toggle('is-live', name === 'video');
     stage.classList.toggle('is-waiting', name === 'probing' || name === 'buffering');
     const meta = $('videoMeta');
-    if (meta) meta.textContent = VIDEO_LABEL[name] || '';
+    if (meta) meta.textContent = (name === 'video' && liveVideo.message) || VIDEO_LABEL[name] || '';
   }
   const block = document.querySelector('.video');
   if (!block) return;
@@ -650,10 +650,14 @@ function setVideoUI(name) {
   const btn = block.querySelector('[data-action="watch-video"]');
   if (btn) btn.textContent = name === 'video' || name === 'probing' || name === 'buffering' ? 'Stop' : 'Watch live';
   const hint = block.querySelector('.video__hint');
-  if (hint) hint.textContent = VIDEO_LABEL[name] || 'Live video available';
+  if (hint) {
+    hint.removeAttribute('data-idle');
+    hint.textContent = (name === 'video' && liveVideo.message) || VIDEO_LABEL[name] || 'Live video available';
+  }
 }
 
 function onVideoState({ state, message }) {
+  const wasLive = videoStateName === 'video' || videoStateName === 'buffering';
   videoStateName = state;
   const meta = $('videoMeta');
   if (meta && message) meta.textContent = message;
@@ -665,10 +669,27 @@ function onVideoState({ state, message }) {
     block.classList.add('is-live');
     block.classList.remove('is-waiting');
   }
+  /* The stage shows the same weather as the panel. */
+  const stage = $('videoStage');
+  if (stage) {
+    if (state === 'video') {
+      stage.classList.add('is-live');
+      stage.classList.remove('is-waiting');
+    } else if (state === 'buffering') {
+      stage.classList.add('is-waiting');
+      stage.classList.remove('is-live');
+    }
+  }
   if (state === 'buffering') block.classList.add('is-waiting');
   if (state === 'error' || state === 'audio' || state === 'unsupported') {
     block.classList.add('is-failed');
     block.classList.remove('is-waiting');
+  }
+  /* A picture that dies mid-sentence: put the radio back rather than leaving a
+     frozen frame on the page. */
+  if (state === 'error' && wasLive) {
+    closeVideo({ resume: true });
+    toast('The picture stopped — back to audio');
   }
 }
 
