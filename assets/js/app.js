@@ -1,0 +1,740 @@
+/* Groundwave — application controller */
+
+import {
+  loadData, stations, searchStations, nearestStations, stationsInBounds,
+  randomStation, GENRES, genreLabel, genreCount, countryCount, toGeoJSON
+} from './data.js';
+import { StationMap } from './map.js';
+import { RadioPlayer } from './player.js';
+import { SignalViz } from './viz.js';
+
+const $ = (id) => document.getElementById(id);
+
+const store = {
+  get(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (err) { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (err) { /* private mode */ }
+  }
+};
+
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+));
+const fmt = (n) => Number(n).toLocaleString('en-US');
+
+const STATUS_TEXT = { idle: 'Idle', loading: 'Connecting', playing: 'Live', paused: 'Paused', error: 'Signal lost' };
+
+function initials(name) {
+  const words = String(name).replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '··';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+function debounce(fn, ms) {
+  let t = null;
+  return (...args) => {
+    clearTimeout(t);
+    t = setTimeout(() => fn(...args), ms);
+  };
+}
+
+const state = {
+  genre: 'all',
+  panel: 'closed',
+  selectedId: null,
+  saved: new Set(store.get('groundwave.saved', [])),
+  volume: typeof store.get('groundwave.volume', 0.8) === 'number' ? store.get('groundwave.volume', 0.8) : 0.8,
+  viewTotal: 0,
+  list: [],
+  searchIndex: -1,
+  searchResults: []
+};
+
+let map = null;
+let player = null;
+let viz = null;
+let toastTimer = null;
+let booted = false;
+
+/* ---------------- boot ---------------- */
+
+async function boot() {
+  if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+
+  const loaderBar = $('loaderBar');
+  const loaderStatus = $('loaderStatus');
+  const setProgress = (p, text) => {
+    if (loaderBar) loaderBar.style.width = Math.round(p * 100) + '%';
+    if (loaderStatus && text) loaderStatus.textContent = text;
+  };
+
+  map = new StationMap({
+    container: 'map',
+    onSelect: (id) => selectStation(id, { source: 'map' }),
+    onViewChange: debounce(() => {
+      if (state.panel === 'index') renderPanel();
+    }, 180)
+  });
+
+  try {
+    await Promise.race([
+      Promise.all([loadData(setProgress), map.ready]),
+      new Promise((resolve) => setTimeout(resolve, 16000))
+    ]);
+  } catch (err) {
+    showLoadError(err);
+    return;
+  }
+
+  if (!stations.length) {
+    showLoadError(new Error('No stations available'));
+    return;
+  }
+
+  setProgress(1, 'On air');
+  map.setData(toGeoJSON());
+  map.setGenre('all');
+
+  $('statStations').textContent = fmt(stations.length);
+  $('statCountries').textContent = fmt(countryCount());
+  buildChips();
+  updateSavedCount();
+
+  player = new RadioPlayer({ onChange: onPlayerChange });
+  player.setVolume(state.volume);
+  syncVolumeUI();
+
+  bindUI();
+  syncMapPadding();
+
+  const deep = readHash();
+  if (deep != null && stations[deep]) {
+    selectStation(deep, { play: false, fly: true, source: 'link' });
+  } else if (window.innerWidth > 700) {
+    openPanel('index');
+  }
+
+  setTimeout(() => {
+    const loader = $('loader');
+    if (loader) loader.classList.add('is-done');
+  }, 260);
+
+  booted = true;
+}
+
+function showLoadError(err) {
+  const status = $('loaderStatus');
+  if (status) {
+    status.textContent = 'Could not load the station index. Check your connection and try again.';
+  }
+  const bar = $('loaderBar');
+  if (bar) bar.style.background = '#d1685c';
+  const inner = document.querySelector('.loader__inner');
+  if (inner && !document.getElementById('loaderRetry')) {
+    const btn = document.createElement('button');
+    btn.id = 'loaderRetry';
+    btn.className = 'loader__retry';
+    btn.type = 'button';
+    btn.textContent = 'Try again';
+    btn.addEventListener('click', () => window.location.reload());
+    inner.appendChild(btn);
+  }
+  console.warn('Load failed', err);
+}
+
+/* ---------------- panel ---------------- */
+
+function openPanel(mode) {
+  state.panel = mode;
+  $('btnBrowse').setAttribute('aria-pressed', String(mode === 'index'));
+  $('btnSaved').setAttribute('aria-pressed', String(mode === 'saved'));
+  $('btnInfo').setAttribute('aria-pressed', String(mode === 'info'));
+  renderPanel();
+  syncMapPadding();
+}
+
+function closePanel() {
+  state.panel = 'closed';
+  $('btnBrowse').setAttribute('aria-pressed', 'false');
+  $('btnSaved').setAttribute('aria-pressed', 'false');
+  $('btnInfo').setAttribute('aria-pressed', 'false');
+  $('panel').hidden = true;
+  document.getElementById('app').classList.remove('panel-open');
+  syncMapPadding();
+}
+
+function renderPanel() {
+  const panel = $('panel');
+  if (state.panel === 'closed') {
+    panel.hidden = true;
+    document.getElementById('app').classList.remove('panel-open');
+    return;
+  }
+  panel.hidden = false;
+  panel.classList.toggle('panel--detail', state.panel === 'detail');
+  document.getElementById('app').classList.add('panel-open');
+  const body = $('panelBody');
+  if (state.panel === 'index') return renderIndex(body);
+  if (state.panel === 'detail') return renderDetail(body);
+  if (state.panel === 'saved') return renderSaved(body);
+  if (state.panel === 'info') return renderInfo(body);
+}
+
+function setPanelHead(eyebrow, title) {
+  $('panelEyebrow').textContent = eyebrow;
+  $('panelTitle').textContent = title;
+}
+
+function rowHtml(s) {
+  const playing = state.selectedId === s.id;
+  const bits = [esc(s.country), genreLabel(s.genre)];
+  if (s.bitrate) bits.push(s.bitrate + 'k');
+  return `
+    <button class="row" type="button" data-station="${s.id}" aria-current="${playing}">
+      <span class="row__badge">${esc(initials(s.name))}</span>
+      <span class="row__text">
+        <span class="row__name">${esc(s.name)}</span>
+        <span class="row__meta">${bits.join(' · ')}</span>
+      </span>
+      <span class="row__end" aria-hidden="true"><span class="row__dot"></span></span>
+    </button>`;
+}
+
+function renderIndex(body) {
+  const { items, total } = map.getBoundsStations((b) => stationsInBounds(b, 80, state.genre));
+  state.list = items;
+  state.viewTotal = total;
+  setPanelHead(total ? `Index · ${fmt(total)} in view` : 'Index', 'Stations in view');
+
+  if (!items.length) {
+    body.innerHTML = `
+      <div class="empty">
+        <i data-lucide="waves" aria-hidden="true"></i>
+        <p class="empty__title">Open water</p>
+        <p class="empty__text">No transmitters in this frame. Drag toward land or zoom out to see the world again.</p>
+      </div>`;
+  } else {
+    const more = total > items.length
+      ? `<div class="section-label">Showing the ${items.length} most listened</div>`
+      : '';
+    body.innerHTML = `<div class="rows">${items.map(rowHtml).join('')}</div>${more}`;
+  }
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function renderDetail(body) {
+  const s = stations[state.selectedId];
+  if (!s) { openPanel('index'); return; }
+  const playing = player && player.station && player.station.id === s.id && player.isPlaying;
+  const saved = state.saved.has(s.id);
+  const nearby = nearestStations(s, 4);
+  const host = s.url.replace(/^https?:\/\//, '').split('/')[0];
+
+  setPanelHead('Station', s.name);
+
+  body.innerHTML = `
+    <div class="detail">
+      <button class="detail__back" type="button" data-action="back">
+        <i data-lucide="chevron-left" aria-hidden="true"></i><span>All stations</span>
+      </button>
+      <p class="detail__where">${esc(s.country)} · ${s.lat.toFixed(1)}°, ${s.lon.toFixed(1)}°</p>
+      <div class="detail__tags">
+        <span class="tag tag--genre">${esc(genreLabel(s.genre))}</span>
+        ${s.tags.slice(0, 4).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+      </div>
+      <div class="detail__actions">
+        <button class="detail__play ${playing ? 'is-playing' : ''}" type="button" data-action="toggle-play">
+          <i data-lucide="play" class="i-play" aria-hidden="true"></i>
+          <i data-lucide="pause" class="i-pause" aria-hidden="true"></i>
+          <span>${playing ? 'Pause' : 'Listen live'}</span>
+        </button>
+        <button class="detail__save" type="button" data-action="save" aria-pressed="${saved}" aria-label="${saved ? 'Remove from saved' : 'Save station'}">
+          <i data-lucide="bookmark" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="facts">
+        <div class="fact"><span class="fact__k">Country</span><span class="fact__v">${esc(s.country)}</span></div>
+        <div class="fact"><span class="fact__k">Bitrate</span><span class="fact__v">${s.bitrate ? s.bitrate + ' kbps' : 'Unknown'}</span></div>
+        <div class="fact"><span class="fact__k">Popularity</span><span class="fact__v">${fmt(s.votes)} votes</span></div>
+        <div class="fact"><span class="fact__k">Stream</span><span class="fact__v"><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(host)}</a></span></div>
+      </div>
+      ${nearby.length ? `<div class="section-label">Nearby signals</div>
+      <div class="rows">${nearby.map(rowHtml).join('')}</div>` : ''}
+      <p class="detail__note">Streams come straight from the broadcaster. If a station has gone quiet, the signal may be off air — try another nearby.</p>
+    </div>`;
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function renderSaved(body) {
+  const items = stations.filter((s) => state.saved.has(s.id)).sort((a, b) => a.name.localeCompare(b.name));
+  state.list = items;
+  setPanelHead(`Saved · ${fmt(items.length)}`, items.length ? 'Your stations' : 'Nothing saved yet');
+  if (!items.length) {
+    body.innerHTML = `
+      <div class="empty">
+        <i data-lucide="bookmark" aria-hidden="true"></i>
+        <p class="empty__title">No saved stations</p>
+        <p class="empty__text">Tap the bookmark on any station and it will wait for you here, on any visit.</p>
+        <button class="detail__play" type="button" data-action="shuffle" style="max-width:200px;margin-top:8px">Surprise me</button>
+      </div>`;
+  } else {
+    body.innerHTML = `<div class="rows">${items.map(rowHtml).join('')}</div>`;
+  }
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function renderInfo(body) {
+  setPanelHead('About', 'Groundwave');
+  body.innerHTML = `
+    <div class="info">
+      <p><strong>A living atlas of the world's radio.</strong> Every dot on this map is a station broadcasting from that spot. Zoom in to split the clusters apart, tap a signal, and listen.</p>
+      <p>${fmt(stations.length)} stations across ${fmt(countryCount())} countries, sorted by how much they are listened to. Nothing is curated by hand — the map is the index.</p>
+      <div class="section-label">Shortcuts</div>
+      <div class="info__kbd">
+        <div class="info__kbdrow"><span>Focus search</span><kbd>/</kbd></div>
+        <div class="info__kbdrow"><span>Play or pause</span><kbd>space</kbd></div>
+        <div class="info__kbdrow"><span>Close panel</span><kbd>esc</kbd></div>
+      </div>
+      <div class="section-label">Credits</div>
+      <div class="info__credits">
+        <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, vector tiles by <a href="https://openfreemap.org" target="_blank" rel="noopener noreferrer">OpenFreeMap</a>.</p>
+        <p>Station directory from <a href="https://www.radio-browser.info" target="_blank" rel="noopener noreferrer">radio-browser.info</a>, a community database. Streams belong to their broadcasters.</p>
+      </div>
+      <p style="color:var(--faint);font-size:var(--text-xs)">Built as a quiet homage to shortwave — the original world wide web.</p>
+    </div>`;
+}
+
+/* ---------------- selection & transport ---------------- */
+
+function selectStation(id, opts = {}) {
+  const s = stations[id];
+  if (!s) return;
+  const play = opts.play !== false;
+  state.selectedId = id;
+  map.setSelected(s);
+  player.load(s, play);
+  if (opts.source !== 'map') closeSearch();
+  openPanel('detail');
+  map.flyToStation(s);
+  writeHash(id);
+  syncTransport();
+}
+
+function togglePlay() {
+  if (!player || !player.station) return;
+  if (player.isPlaying) player.pause();
+  else player.resume();
+}
+
+function step(delta) {
+  const list = state.list.length ? state.list : stations.slice(0, 40);
+  if (!list.length) return;
+  let idx = list.findIndex((s) => s.id === state.selectedId);
+  if (idx === -1) idx = 0;
+  else idx = (idx + delta + list.length) % list.length;
+  const next = list[idx];
+  if (next) selectStation(next.id, { source: 'step' });
+}
+
+function onPlayerChange({ status, station, detail }) {
+  if (status === 'error' && detail) toast(detail);
+  if (map) map.setPlaying(status === 'playing');
+  if (viz) {
+    viz.setActive(status === 'playing');
+    viz.setLevel(status === 'playing' ? 0.6 : 0);
+  }
+  syncTransport();
+  updatePlayerUI();
+  if (state.panel === 'detail') updateDetailPlay();
+}
+
+function syncTransport() {
+  const playing = player && player.station && player.isPlaying;
+  document.querySelectorAll('[data-station]').forEach((el) => {
+    el.setAttribute('aria-current', String(Number(el.dataset.station) === state.selectedId));
+  });
+  updateDetailPlay();
+  return playing;
+}
+
+function updateDetailPlay() {
+  const btn = document.querySelector('.detail__play[data-action="toggle-play"]');
+  if (!btn) return;
+  const s = player && player.station;
+  const isCurrent = s && s.id === state.selectedId;
+  const playing = isCurrent && player.isPlaying;
+  btn.classList.toggle('is-playing', playing);
+  const label = btn.querySelector('span');
+  if (label) label.textContent = playing ? 'Pause' : 'Listen live';
+}
+
+/* ---------------- player UI ---------------- */
+
+function updatePlayerUI() {
+  const el = $('player');
+  if (!player || !player.station) {
+    el.hidden = true;
+    syncMapPadding();
+    return;
+  }
+  const s = player.station;
+  const status = player.status;
+  el.hidden = false;
+  el.classList.toggle('is-playing', status === 'playing');
+  el.classList.toggle('is-loading', status === 'loading');
+  el.classList.toggle('is-error', status === 'error');
+
+  $('playerStatus').textContent = STATUS_TEXT[status] || 'Idle';
+  $('playerName').textContent = s.name;
+  $('playerSub').textContent = s.country + ' · ' + genreLabel(s.genre);
+  const badge = $('playerBadge').querySelector('span');
+  if (badge) badge.textContent = initials(s.name);
+  $('playBtn').setAttribute('aria-label', status === 'playing' ? 'Pause station' : 'Play station');
+
+  const saved = state.saved.has(s.id);
+  $('playerSave').setAttribute('aria-pressed', String(saved));
+  $('playerSave').setAttribute('aria-label', saved ? 'Remove from saved' : 'Save station');
+
+  ensureViz();
+  syncMapPadding();
+}
+
+function ensureViz() {
+  const canvas = $('viz');
+  if (!canvas) return;
+  if (!viz) {
+    viz = new SignalViz(canvas);
+    if (player) {
+      viz.setActive(player.status === 'playing');
+      viz.setLevel(player.status === 'playing' ? 0.6 : 0);
+    }
+  } else {
+    viz.resize();
+    viz.draw();
+  }
+}
+
+/* ---------------- search ---------------- */
+
+function closeSearch() {
+  const results = $('searchResults');
+  if (!results) return;
+  results.hidden = true;
+  $('search').setAttribute('aria-expanded', 'false');
+  state.searchIndex = -1;
+  state.searchResults = [];
+}
+
+function runSearch() {
+  const q = $('search').value.trim();
+  const results = $('searchResults');
+  $('searchClear').hidden = !q;
+  if (q.length < 2) { closeSearch(); return; }
+  const found = searchStations(q, 14);
+  state.searchResults = found;
+  state.searchIndex = -1;
+  if (!found.length) {
+    results.innerHTML = `<div class="empty" style="padding:var(--space-5)">
+      <p class="empty__title">Nothing on that frequency</p>
+      <p class="empty__text">Try a country, a city, or a genre like jazz.</p></div>`;
+  } else {
+    results.innerHTML = found.map((s, i) => `
+      <button class="result" type="button" role="option" aria-selected="false" data-result="${i}" data-station="${s.id}">
+        <span class="row__badge">${esc(initials(s.name))}</span>
+        <span class="row__text">
+          <span class="row__name">${esc(s.name)}</span>
+          <span class="row__meta">${esc(s.country)} · ${esc(genreLabel(s.genre))}</span>
+        </span>
+      </button>`).join('');
+  }
+  results.hidden = false;
+  $('search').setAttribute('aria-expanded', 'true');
+}
+
+function moveSearch(delta) {
+  const buttons = Array.from(document.querySelectorAll('[data-result]'));
+  if (!buttons.length) return;
+  state.searchIndex = (state.searchIndex + delta + buttons.length) % buttons.length;
+  buttons.forEach((b, i) => b.setAttribute('aria-selected', String(i === state.searchIndex)));
+  const active = buttons[state.searchIndex];
+  if (active) {
+    active.scrollIntoView({ block: 'nearest' });
+    $('search').setAttribute('aria-activedescendant', active.id || '');
+  }
+}
+
+/* ---------------- chips / saved / misc ---------------- */
+
+function buildChips() {
+  const wrap = $('genreChips');
+  const all = `<button class="chip" type="button" data-genre="all" aria-pressed="true">All<span class="chip__n">${fmt(stations.length)}</span></button>`;
+  const rest = GENRES
+    .filter((g) => genreCount(g.id) >= 40)
+    .sort((a, b) => genreCount(b.id) - genreCount(a.id))
+    .map((g) => `<button class="chip" type="button" data-genre="${g.id}" aria-pressed="false">${esc(g.label)}<span class="chip__n">${fmt(genreCount(g.id))}</span></button>`)
+    .join('');
+  wrap.innerHTML = all + rest;
+}
+
+function setGenre(genre) {
+  state.genre = genre;
+  map.setGenre(genre);
+  document.querySelectorAll('.chip').forEach((c) => {
+    c.setAttribute('aria-pressed', String(c.dataset.genre === genre));
+  });
+  if (state.panel === 'index') renderPanel();
+}
+
+function updateSavedCount() {
+  const count = state.saved.size;
+  const el = $('savedCount');
+  el.textContent = String(count);
+  el.hidden = count === 0;
+}
+
+function toggleSave(id) {
+  if (state.saved.has(id)) state.saved.delete(id);
+  else state.saved.add(id);
+  store.set('groundwave.saved', Array.from(state.saved));
+  updateSavedCount();
+  if (player && player.station) {
+    const saved = state.saved.has(player.station.id);
+    $('playerSave').setAttribute('aria-pressed', String(saved));
+    $('playerSave').setAttribute('aria-label', saved ? 'Remove from saved' : 'Save station');
+  }
+  if (state.panel === 'detail') {
+    const btn = document.querySelector('.detail__save');
+    if (btn) {
+      const saved = state.saved.has(id);
+      btn.setAttribute('aria-pressed', String(saved));
+      btn.setAttribute('aria-label', saved ? 'Remove from saved' : 'Save station');
+    }
+  }
+  if (state.panel === 'saved') renderPanel();
+  toast(state.saved.has(id) ? 'Saved to your stations' : 'Removed from saved');
+}
+
+function syncVolumeUI() {
+  const slider = $('volume');
+  const pct = Math.round(state.volume * 100);
+  slider.value = String(pct);
+  slider.style.setProperty('--fill', pct + '%');
+  const muted = state.volume === 0 || (player && player.muted);
+  $('muteBtn').classList.toggle('is-muted', muted);
+}
+
+function toast(message) {
+  const el = $('toast');
+  el.textContent = message;
+  el.hidden = false;
+  requestAnimationFrame(() => el.classList.add('is-visible'));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.classList.remove('is-visible');
+    setTimeout(() => { el.hidden = true; }, 240);
+  }, 3800);
+}
+
+let lastPadding = '';
+function syncMapPadding() {
+  if (!map || !map.map) return;
+  const wide = window.innerWidth > 900;
+  const panelOpen = state.panel !== 'closed';
+  const playerVisible = player && player.station;
+  const right = panelOpen && wide ? 388 : 0;
+  const bottom = window.innerWidth <= 700 ? (playerVisible ? 190 : 90) : (playerVisible ? 150 : 90);
+  const top = 70;
+  const key = [top, right, bottom, 0].join(',');
+  if (key === lastPadding) return;
+  lastPadding = key;
+  try {
+    map.map.setPadding({ top, right, bottom, left: 0 });
+  } catch (err) { /* map not ready */ }
+}
+
+function readHash() {
+  const m = /(?:^|[#&])s=(\d+)/.exec(window.location.hash || '');
+  return m ? Number(m[1]) : null;
+}
+
+function writeHash(id) {
+  try {
+    history.replaceState(null, '', '#s=' + id);
+  } catch (err) { /* opaque origin */ }
+}
+
+/* ---------------- events ---------------- */
+
+function bindUI() {
+  $('genreChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (chip) setGenre(chip.dataset.genre);
+  });
+
+  $('panelBody').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-station]');
+    if (row) {
+      selectStation(Number(row.dataset.station), { source: 'panel' });
+      return;
+    }
+    const action = e.target.closest('[data-action]');
+    if (!action) return;
+    const kind = action.dataset.action;
+    if (kind === 'back') openPanel('index');
+    if (kind === 'toggle-play') togglePlay();
+    if (kind === 'save' && state.selectedId != null) toggleSave(state.selectedId);
+    if (kind === 'shuffle') surprise();
+  });
+
+  $('panelClose').addEventListener('click', closePanel);
+
+  $('btnBrowse').addEventListener('click', () => {
+    if (state.panel === 'index') closePanel();
+    else openPanel('index');
+  });
+  $('btnSaved').addEventListener('click', () => {
+    if (state.panel === 'saved') closePanel();
+    else openPanel('saved');
+  });
+  $('btnInfo').addEventListener('click', () => {
+    if (state.panel === 'info') closePanel();
+    else openPanel('info');
+  });
+  $('btnShuffle').addEventListener('click', surprise);
+
+  $('playBtn').addEventListener('click', togglePlay);
+  $('prevBtn').addEventListener('click', () => step(-1));
+  $('nextBtn').addEventListener('click', () => step(1));
+  $('playerSave').addEventListener('click', () => {
+    if (player && player.station) toggleSave(player.station.id);
+  });
+
+  $('volume').addEventListener('input', (e) => {
+    state.volume = Number(e.target.value) / 100;
+    player.setVolume(state.volume);
+    if (state.volume > 0) player.setMuted(false);
+    store.set('groundwave.volume', state.volume);
+    syncVolumeUI();
+  });
+  $('muteBtn').addEventListener('click', () => {
+    const willMute = !(player.muted || state.volume === 0);
+    if (willMute) {
+      player.setMuted(true);
+      syncVolumeUI();
+    } else {
+      player.setMuted(false);
+      if (state.volume === 0) {
+        state.volume = 0.8;
+        player.setVolume(state.volume);
+        store.set('groundwave.volume', state.volume);
+      }
+      syncVolumeUI();
+    }
+  });
+
+  $('zoomIn').addEventListener('click', () => map.zoomIn());
+  $('zoomOut').addEventListener('click', () => map.zoomOut());
+  $('recenter').addEventListener('click', () => map.fitWorld(true));
+  $('locate').addEventListener('click', () => {
+    map.locate()
+      .then(() => toast('Centred on your location'))
+      .catch(() => toast('Location unavailable — check browser permissions'));
+  });
+
+  const input = $('search');
+  input.addEventListener('input', debounce(runSearch, 130));
+  input.addEventListener('focus', () => { if (input.value.trim().length > 1) runSearch(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); moveSearch(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); moveSearch(-1); }
+    else if (e.key === 'Enter') {
+      const btns = document.querySelectorAll('[data-result]');
+      const target = btns[state.searchIndex >= 0 ? state.searchIndex : 0];
+      if (target) {
+        e.preventDefault();
+        selectStation(Number(target.dataset.station), { source: 'search' });
+        input.value = '';
+        $('searchClear').hidden = true;
+      }
+    } else if (e.key === 'Escape') {
+      closeSearch();
+      input.blur();
+    }
+  });
+  $('searchClear').addEventListener('click', () => {
+    input.value = '';
+    $('searchClear').hidden = true;
+    closeSearch();
+    input.focus();
+  });
+
+  $('searchResults').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-station]');
+    if (!btn) return;
+    selectStation(Number(btn.dataset.station), { source: 'search' });
+    input.value = '';
+    $('searchClear').hidden = true;
+  });
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('#searchWrap')) closeSearch();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName);
+    if (e.key === 'Escape') {
+      if (!$('searchResults').hidden) { closeSearch(); return; }
+      if (state.panel !== 'closed') { closePanel(); return; }
+    }
+    if (typing) return;
+    if (e.key === '/') {
+      e.preventDefault();
+      $('search').focus();
+    } else if (e.code === 'Space') {
+      e.preventDefault();
+      togglePlay();
+    }
+  });
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    map.resize();
+    syncMapPadding();
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (viz) viz.resize();
+    }, 180);
+  });
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => { map.resize(); syncMapPadding(); if (viz) viz.resize(); }, 320);
+  });
+}
+
+function surprise() {
+  let s = randomStation();
+  let guard = 0;
+  while (s && s.id === state.selectedId && guard++ < 6) s = randomStation();
+  if (s) selectStation(s.id, { source: 'shuffle' });
+}
+
+/* ---------------- go ---------------- */
+
+boot();
+
+if (window.location.search.includes('debug')) {
+  window.__gw = {
+    get map() { return map; },
+    get player() { return player; },
+    state
+  };
+}
+
+window.addEventListener('beforeunload', () => {
+  if (viz) viz.destroy();
+});

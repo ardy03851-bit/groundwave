@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Groundwave — Live Radio Atlas</title>
+<meta name="description" content="A living atlas of the world's radio. Zoom the globe, tap a transmitter, and listen to thousands of live stations broadcasting right now.">
+<meta name="theme-color" content="#060d10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23060d10'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23e8a54a'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23e8a54a' stroke-opacity='.55' stroke-width='1.2'/%3E%3Ccircle cx='16' cy='16' r='13.5' fill='none' stroke='%23e8a54a' stroke-opacity='.25' stroke-width='1'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://api.fontshare.com">
+<link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+<link rel="preconnect" href="https://unpkg.com">
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f%5B%5D=zodiak@400,500,700&f%5B%5D=satoshi@400,500,700,900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <div class="map" id="map" role="application" aria-label="World map of live radio stations. Drag to pan, pinch or use the controls to zoom."></div>
+  <div class="vignette" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand__eyebrow">Live radio atlas</span>
+      <h1 class="brand__name">Groundwave</h1>
+      <span class="brand__meta"><span id="statStations">—</span> stations · <span id="statCountries">—</span> countries</span>
+    </div>
+
+    <div class="search" id="searchWrap">
+      <i data-lucide="search" class="search__icon" aria-hidden="true"></i>
+      <input id="search" class="search__input" type="search" placeholder="Station, city or genre" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Search stations, cities or genres" aria-controls="searchResults" aria-expanded="false">
+      <button class="search__clear" id="searchClear" type="button" aria-label="Clear search" hidden>
+        <i data-lucide="x" aria-hidden="true"></i>
+      </button>
+      <div class="results" id="searchResults" role="listbox" aria-label="Search results" hidden></div>
+    </div>
+
+    <nav class="topbar__actions" aria-label="Primary">
+      <button class="btn btn--ghost" id="btnBrowse" type="button" aria-pressed="false">
+        <i data-lucide="list" aria-hidden="true"></i><span>Browse</span>
+      </button>
+      <button class="btn btn--ghost" id="btnShuffle" type="button">
+        <i data-lucide="shuffle" aria-hidden="true"></i><span>Surprise</span>
+      </button>
+      <button class="btn btn--ghost" id="btnSaved" type="button" aria-pressed="false">
+        <i data-lucide="bookmark" aria-hidden="true"></i><span>Saved</span><span class="btn__count" id="savedCount" hidden>0</span>
+      </button>
+      <button class="icon-btn" id="btnInfo" type="button" aria-label="About Groundwave" aria-pressed="false">
+        <i data-lucide="info" aria-hidden="true"></i>
+      </button>
+    </nav>
+  </header>
+
+  <div class="chips" id="genreChips" role="group" aria-label="Filter by genre"></div>
+
+  <div class="mapcontrols" role="group" aria-label="Map controls">
+    <button class="mapbtn" id="zoomIn" type="button" aria-label="Zoom in"><i data-lucide="plus" aria-hidden="true"></i></button>
+    <button class="mapbtn" id="zoomOut" type="button" aria-label="Zoom out"><i data-lucide="minus" aria-hidden="true"></i></button>
+    <span class="mapcontrols__rule" aria-hidden="true"></span>
+    <button class="mapbtn" id="recenter" type="button" aria-label="Reset to world view"><i data-lucide="minimize-2" aria-hidden="true"></i></button>
+    <button class="mapbtn" id="locate" type="button" aria-label="Center on my location"><i data-lucide="locate-fixed" aria-hidden="true"></i></button>
+  </div>
+
+  <div class="credits" aria-label="Data credits">
+    <span>© OpenStreetMap</span><span class="credits__dot" aria-hidden="true">·</span><span>OpenFreeMap</span><span class="credits__dot" aria-hidden="true">·</span><span>radio-browser.info</span>
+  </div>
+
+  <aside class="panel" id="panel" aria-label="Station panel" hidden>
+    <div class="panel__head">
+      <div class="panel__titlewrap">
+        <span class="panel__eyebrow" id="panelEyebrow">Index</span>
+        <h2 class="panel__title" id="panelTitle">Stations in view</h2>
+      </div>
+      <button class="icon-btn icon-btn--sm" id="panelClose" type="button" aria-label="Close panel">
+        <i data-lucide="x" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="panel__body" id="panelBody"></div>
+  </aside>
+
+  <section class="player" id="player" aria-label="Radio player" hidden>
+    <div class="player__main">
+      <div class="player__badge" id="playerBadge" aria-hidden="true"><span>—</span></div>
+      <div class="player__meta">
+        <p class="player__eyebrow"><span class="dot" id="playerDot"></span><span id="playerStatus">Idle</span></p>
+        <p class="player__name" id="playerName">No station selected</p>
+        <p class="player__sub" id="playerSub">Tap a signal on the map</p>
+      </div>
+      <button class="icon-btn player__save" id="playerSave" type="button" aria-label="Save station" aria-pressed="false">
+        <i data-lucide="bookmark" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="player__controls">
+      <button class="pbtn" id="prevBtn" type="button" aria-label="Previous station"><i data-lucide="skip-back" aria-hidden="true"></i></button>
+      <button class="pbtn pbtn--play" id="playBtn" type="button" aria-label="Play station">
+        <i data-lucide="play" class="i-play" aria-hidden="true"></i>
+        <i data-lucide="pause" class="i-pause" aria-hidden="true"></i>
+        <span class="pbtn__spinner" aria-hidden="true"></span>
+      </button>
+      <button class="pbtn" id="nextBtn" type="button" aria-label="Next station"><i data-lucide="skip-forward" aria-hidden="true"></i></button>
+      <div class="volume">
+        <button class="icon-btn icon-btn--sm" id="muteBtn" type="button" aria-label="Mute">
+          <i data-lucide="volume-2" aria-hidden="true"></i>
+          <i data-lucide="volume-x" class="i-muted" aria-hidden="true"></i>
+        </button>
+        <input class="volume__slider" id="volume" type="range" min="0" max="100" value="80" aria-label="Volume">
+      </div>
+    </div>
+    <canvas class="player__viz" id="viz" aria-hidden="true"></canvas>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <div class="loader" id="loader">
+    <div class="loader__inner">
+      <p class="loader__eyebrow">Live radio atlas</p>
+      <p class="loader__name">Groundwave</p>
+      <div class="loader__bar"><span id="loaderBar"></span></div>
+      <p class="loader__status" id="loaderStatus">Surveying the planet</p>
+    </div>
+  </div>
+
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.js"></script>
+<script type="module" src="assets/js/app.js"></script>
+</body>
+</html>
