@@ -15,6 +15,7 @@ export class RadioPlayer {
     this.token = 0;
     this.timer = null;
     this.muted = false;
+    this.attempt = 0;
     this._volume = 0.8;
 
     const audio = new Audio();
@@ -60,6 +61,23 @@ export class RadioPlayer {
 
   _fail(message) {
     this._clearTimer();
+    /* a good number of streams drop the first handshake and answer on the
+       second, so try once more before calling the signal lost */
+    if (this.attempt < 1 && this.station) {
+      this.attempt++;
+      const token = this.token;
+      const retry = () => {
+        if (token !== this.token) return;
+        try {
+          this.audio.load();
+        } catch (err) { /* ignore */ }
+        this._set('loading');
+        this._start();
+        this._startTimer();
+      };
+      setTimeout(retry, 900);
+      return;
+    }
     this._set('error', message);
   }
 
@@ -76,7 +94,7 @@ export class RadioPlayer {
       if (this.status === 'loading') {
         this._fail('No response from this stream — try another station');
       }
-    }, 14000);
+    }, this.attempt > 0 ? 9000 : 11000);
   }
 
   get volume() {
@@ -98,6 +116,7 @@ export class RadioPlayer {
   load(station, autoplay = true) {
     if (!station) return;
     this.token++;
+    this.attempt = 0;
     this._clearTimer();
     this.station = station;
     this.audio.pause();
@@ -129,6 +148,7 @@ export class RadioPlayer {
   resume() {
     if (!this.station) return;
     if (this.status === 'error') {
+      this.attempt = 0;
       this.load(this.station, true);
       return;
     }

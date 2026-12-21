@@ -14,8 +14,7 @@ No glass, no glow, no gradients — the map is the picture and everything else i
 lettering around it.
 
 Station marks are ink dots with a paper hairline; clusters are ink discs carrying a
-numeral. Selecting a station drops a red core with a thin paper ring and sends one
-hairline sonar circle outward from the transmitter.
+numeral. Selecting a station drops a red core with a thin paper ring.
 
 ## What it does
 
@@ -26,19 +25,29 @@ hairline sonar circle outward from the transmitter.
 - **Saved stations** kept in local storage, plus volume persistence
 - **Deep links** — every station has a URL (`#s=<id>`) you can share
 - **Live "nearby signals"** — four closest transmitters to whatever you are listening to
+- **Stream failover** — a dropped handshake is retried once before the signal is called lost
+- **When a station is off air**, the panel names it and offers stations on the same band
+  nearby, ranked by signal and audience, so there is always something else to try
 - **Shuffle** — vote-weighted random pick from anywhere on the planet
 
 ## The WebGL work
 
-Two layers of GPU rendering, both doing one quiet job:
+Three layers of GPU rendering:
 
 1. **Vector map** — MapLibre GL draws OpenFreeMap's planet tiles through a custom paper
    cartographic style: pale sea, cream land, hairline coastlines, letterspaced place
    labels, and station geometry rendered as native GL layers rather than DOM markers.
-2. **Oscilloscope** — the player bar runs a fragment-shader waveform, a single ink line
-   whose amplitude follows the audio element, blended normally over paper.
+2. **Liquid layer** — a full-screen canvas above the map that draws a bead of dark liquid
+   under your finger as you drag the atlas. The bead has a domed body, a specular crest,
+   a cast shadow and a thin iridescent meniscus; it stretches along its direction of travel
+   and settles back into a circle when you stop. Choosing a station sends prismatic rings
+   outward from its transmitter, and they keep arriving softly while it is on air.
+   Nothing is drawn while the map is idle, and the whole layer is one shader pass.
+3. **Signal droplet** — the player bar holds a second liquid volume. It breathes, ripples
+   with the playback level, and carries the same prismatic rim at 54px.
 
-Both respect `prefers-reduced-motion`.
+All three respect `prefers-reduced-motion`; the liquid layer draws nothing at all when
+motion is reduced.
 
 ## Station logos
 

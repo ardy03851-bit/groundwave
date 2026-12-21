@@ -75,6 +75,16 @@ a:hover { text-decoration-color: var(--ink); }
 
 .map canvas { outline: none; }
 
+/* GPU liquid layer: sits directly above the map, never intercepts input */
+.liquid {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
 /* keep MapLibre's own chrome out of the way */
 .maplibregl-ctrl-logo { opacity: 0.35; }
 
@@ -575,6 +585,30 @@ a:hover { text-decoration-color: var(--ink); }
   color: var(--ink-3);
 }
 
+.signalnote {
+  margin: 16px 0 6px;
+  padding: 13px 14px 6px;
+  border: 1px solid var(--rule);
+  border-left: 2px solid var(--accent);
+  background: var(--paper-2);
+}
+
+.signalnote__title {
+  margin: 0 0 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+
+.signalnote__text {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+.signalnote .rows { margin: 0 -14px; }
+
 .section-label {
   padding: 14px 14px 7px;
   font-family: var(--mono);
@@ -784,11 +818,21 @@ a:hover { text-decoration-color: var(--ink); }
   min-width: 0;
 }
 
-.player__viz {
-  width: 168px;
-  height: 30px;
+.player__drop {
+  width: 54px;
+  height: 54px;
   display: block;
-  opacity: 0.9;
+  flex: 0 0 auto;
+}
+
+/* a hairline keeps the level meter from floating loose in the bar */
+.player__right::before {
+  content: '';
+  width: 1px;
+  height: 24px;
+  background: var(--rule);
+  flex: 0 0 auto;
+  margin-right: 2px;
 }
 
 .volume { display: flex; align-items: center; gap: 6px; }
@@ -912,11 +956,11 @@ a:hover { text-decoration-color: var(--ink); }
 @media (max-width: 1180px) {
   :root { --panel-w: 320px; }
   .search { width: 240px; }
-  .player__viz { width: 120px; }
+  .player__drop { width: 46px; height: 46px; }
 }
 
 @media (max-width: 1024px) {
-  .player__viz { display: none; }
+  .player__drop { width: 42px; height: 42px; }
   .volume__slider { width: 64px; }
 }
 
@@ -926,7 +970,7 @@ a:hover { text-decoration-color: var(--ink); }
   .search { width: auto; flex: 1 1 200px; min-width: 0; }
   .topbar__actions { gap: 5px; }
   .tbtn { padding: 0 10px; }
-  .player__viz { display: none; }
+  .player__drop { display: none; }
   .player__sep--genre, .player__genre { display: none; }
   .credits { display: none; }
 }

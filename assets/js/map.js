@@ -296,7 +296,7 @@ export class StationMap {
         ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [station.lon, station.lat] }, properties: {} }]
         : []
     });
-    if (station) this._ping(station);
+    /* the liquid layer draws the ring for a chosen signal */
   }
 
   setPlaying(playing) {

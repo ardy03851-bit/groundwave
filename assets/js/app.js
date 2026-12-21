@@ -7,6 +7,7 @@ import {
 import { StationMap } from './map.js';
 import { RadioPlayer } from './player.js';
 import { SignalViz } from './viz.js';
+import { LiquidLayer } from './liquid.js';
 import { logoTile, installLogoFallback } from './logo.js';
 
 const $ = (id) => document.getElementById(id);
@@ -53,6 +54,8 @@ const state = {
 let map = null;
 let player = null;
 let viz = null;
+let liquid = null;
+let pulseTimer = null;
 let toastTimer = null;
 let booted = false;
 
@@ -68,6 +71,8 @@ async function boot() {
     if (loaderBar) loaderBar.style.width = Math.round(p * 100) + '%';
     if (loaderStatus && text) loaderStatus.textContent = text;
   };
+
+  liquid = new LiquidLayer($('liquid'));
 
   map = new StationMap({
     container: 'map',
@@ -104,6 +109,7 @@ async function boot() {
   syncVolumeUI();
 
   bindUI();
+  bindLiquidInput();
   syncMapPadding();
 
   const deep = readHash();
@@ -236,12 +242,30 @@ function renderIndex(body) {
   if (window.lucide) window.lucide.createIcons();
 }
 
+function altStations(s, n = 3) {
+  const out = [];
+  for (let i = 0; i < stations.length; i++) {
+    const o = stations[i];
+    if (o.id === s.id || o.genre !== s.genre) continue;
+    const dLat = o.lat - s.lat;
+    const dLon = o.lon - s.lon;
+    const d = dLat * dLat + dLon * dLon;
+    if (d > 900) continue;
+    out.push({ o, score: o.votes / (1 + d * 0.9) });
+  }
+  out.sort((a, b) => b.score - a.score);
+  return out.slice(0, n).map((x) => x.o);
+}
+
 function renderDetail(body) {
   const s = stations[state.selectedId];
   if (!s) { openPanel('index'); return; }
   const playing = player && player.station && player.station.id === s.id && player.isPlaying;
+  const failed = player && player.station && player.station.id === s.id && player.status === 'error';
+  const alts = failed ? altStations(s) : [];
   const saved = state.saved.has(s.id);
-  const nearby = nearestStations(s, 4);
+  const altsIds = new Set(alts.map((a) => a.id));
+  const nearby = nearestStations(s, 4).filter((n) => !altsIds.has(n.id));
   const host = s.url.replace(/^https?:\/\//, '').split('/')[0];
 
   setPanelHead('Station', s.name, s);
@@ -260,7 +284,7 @@ function renderDetail(body) {
         <button class="detail__play ${playing ? 'is-playing' : ''}" type="button" data-action="toggle-play">
           <i data-lucide="play" class="i-play" aria-hidden="true"></i>
           <i data-lucide="pause" class="i-pause" aria-hidden="true"></i>
-          <span>${playing ? 'Pause' : 'Listen live'}</span>
+          <span>${failed ? 'Try again' : playing ? 'Pause' : 'Listen live'}</span>
         </button>
         <button class="detail__save" type="button" data-action="save" aria-pressed="${saved}" aria-label="${saved ? 'Remove from saved' : 'Save station'}">
           <i data-lucide="bookmark" aria-hidden="true"></i>
@@ -272,6 +296,11 @@ function renderDetail(body) {
         <div class="fact"><span class="fact__k">Popularity</span><span class="fact__v">${fmt(s.votes)} votes</span></div>
         <div class="fact"><span class="fact__k">Stream</span><span class="fact__v"><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(host)}</a></span></div>
       </div>
+      ${failed ? `<div class="signalnote">
+        <p class="signalnote__title">This signal is not answering</p>
+        <p class="signalnote__text">The stream is off air or blocking playback. ${alts.length ? 'These stations share its band and are worth a try.' : 'Try another station from the map.'}</p>
+        ${alts.length ? `<div class="rows">${alts.map(rowHtml).join('')}</div>` : ''}
+      </div>` : ''}
       ${nearby.length ? `<div class="section-label">Nearby signals</div>
       <div class="rows">${nearby.map(rowHtml).join('')}</div>` : ''}
       <p class="detail__note">Streams come straight from the broadcaster. If a station has gone quiet, the signal may be off air — try another nearby.</p>
@@ -332,6 +361,46 @@ function selectStation(id, opts = {}) {
   map.flyToStation(s);
   writeHash(id);
   syncTransport();
+  setTimeout(pulseAtStation, 980);
+}
+
+/* ---------------- liquid layer ---------------- */
+
+function pulseAtStation(strength = 1) {
+  if (!liquid || !map || !map.map || state.selectedId == null) return;
+  const s = stations[state.selectedId];
+  if (!s) return;
+  const pt = map.map.project([s.lon, s.lat]);
+  liquid.pulse(pt.x, pt.y, strength);
+}
+
+function syncSignalPulse() {
+  const live = player && player.station && player.status === 'playing';
+  if (live && !pulseTimer) {
+    pulseTimer = setInterval(() => pulseAtStation(0.62), 4600);
+  } else if (!live && pulseTimer) {
+    clearInterval(pulseTimer);
+    pulseTimer = null;
+  }
+}
+
+function bindLiquidInput() {
+  if (!liquid) return;
+  const el = $('map');
+  if (!el) return;
+  let held = false;
+  el.addEventListener('pointermove', (e) => {
+    /* the bead is for contact, not for a hovering mouse */
+    if (e.pointerType === 'mouse' ? e.buttons > 0 : true) liquid.move(e.clientX, e.clientY);
+  }, { passive: true });
+  el.addEventListener('pointerdown', (e) => {
+    held = true;
+    liquid.move(e.clientX, e.clientY);
+  }, { passive: true });
+  const up = () => { held = false; liquid.release(); };
+  el.addEventListener('pointerup', up, { passive: true });
+  el.addEventListener('pointercancel', up, { passive: true });
+  el.addEventListener('pointerleave', up, { passive: true });
 }
 
 function togglePlay() {
@@ -341,25 +410,37 @@ function togglePlay() {
 }
 
 function step(delta) {
-  const list = state.list.length ? state.list : stations.slice(0, 40);
-  if (!list.length) return;
-  let idx = list.findIndex((s) => s.id === state.selectedId);
-  if (idx === -1) idx = 0;
-  else idx = (idx + delta + list.length) % list.length;
-  const next = list[idx];
+  const list = state.list.length ? state.list : null;
+  let idx = list ? list.findIndex((s) => s.id === state.selectedId) : -1;
+  let next = null;
+
+  if (idx !== -1) {
+    next = list[(idx + delta + list.length) % list.length];
+  } else {
+    /* the station on air is not part of the list being browsed, so step
+       through the full index from wherever it sits */
+    const n = stations.length;
+    const base = Number.isInteger(state.selectedId) ? state.selectedId : 0;
+    next = stations[((base + delta) % n + n) % n];
+  }
+
   if (next) selectStation(next.id, { source: 'step' });
 }
 
 function onPlayerChange({ status, station, detail }) {
   if (status === 'error' && detail) toast(detail);
   if (map) map.setPlaying(status === 'playing');
+  syncSignalPulse();
   if (viz) {
     viz.setActive(status === 'playing');
     viz.setLevel(status === 'playing' ? 0.6 : 0);
   }
   syncTransport();
   updatePlayerUI();
-  if (state.panel === 'detail') updateDetailPlay();
+  if (state.panel === 'detail') {
+    updateDetailPlay();
+    if (status === 'error') renderPanel();
+  }
 }
 
 function syncTransport() {
@@ -541,7 +622,10 @@ function syncVolumeUI() {
   slider.value = String(pct);
   slider.style.setProperty('--fill', pct + '%');
   const muted = state.volume === 0 || (player && player.muted);
-  $('muteBtn').classList.toggle('is-muted', muted);
+  const muteBtn = $('muteBtn');
+  muteBtn.classList.toggle('is-muted', muted);
+  muteBtn.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+  muteBtn.setAttribute('aria-pressed', String(muted));
 }
 
 function toast(message) {
@@ -724,10 +808,16 @@ function bindUI() {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       if (viz) viz.resize();
+      if (liquid) liquid.resize();
     }, 180);
   });
   window.addEventListener('orientationchange', () => {
-    setTimeout(() => { map.resize(); syncMapPadding(); if (viz) viz.resize(); }, 320);
+    setTimeout(() => {
+      map.resize();
+      syncMapPadding();
+      if (viz) viz.resize();
+      if (liquid) liquid.resize();
+    }, 320);
   });
 }
 
@@ -746,10 +836,12 @@ if (window.location.search.includes('debug')) {
   window.__gw = {
     get map() { return map; },
     get player() { return player; },
+    get liquid() { return liquid; },
     state
   };
 }
 
 window.addEventListener('beforeunload', () => {
   if (viz) viz.destroy();
+  if (liquid) liquid.destroy();
 });

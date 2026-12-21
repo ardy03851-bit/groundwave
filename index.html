@@ -23,6 +23,8 @@
 
   <div class="map" id="map" role="application" aria-label="World map of live radio stations. Drag to pan, pinch or use the controls to zoom."></div>
 
+  <canvas class="liquid" id="liquid" aria-hidden="true"></canvas>
+
   <header class="topbar">
     <div class="search" id="searchWrap">
       <i data-lucide="search" class="search__icon" aria-hidden="true"></i>
@@ -93,7 +95,7 @@
     </div>
 
     <div class="player__right">
-      <canvas class="player__viz" id="viz" aria-hidden="true"></canvas>
+      <canvas class="player__drop" id="viz" aria-hidden="true"></canvas>
       <div class="volume">
         <button class="iconbtn iconbtn--sm" id="muteBtn" type="button" aria-label="Mute">
           <i data-lucide="volume-2" aria-hidden="true"></i>
