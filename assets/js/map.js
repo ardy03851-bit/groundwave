@@ -14,6 +14,9 @@ export class StationMap {
     this.onViewChange = onViewChange;
     this.onClusterZoom = onClusterZoom;
     this.selected = null;
+    this.pendingData = EMPTY;
+    this.genre = 'all';
+    this.loaded = false;
     this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.ready = new Promise((resolve) => { this._resolveReady = resolve; });
 
@@ -140,6 +143,12 @@ export class StationMap {
       }
     });
 
+    this.loaded = true;
+    const stationsSource = map.getSource('stations');
+    if (stationsSource && this.pendingData) stationsSource.setData(this.pendingData);
+    this.setGenre(this.genre);
+    if (this.selected) this.setSelected(this.selected);
+
     map.on('click', (e) => this._handleClick(e));
     map.on('mousemove', (e) => this._handleHover(e));
     map.on('mouseout', () => {
@@ -194,11 +203,13 @@ export class StationMap {
   }
 
   setData(geojson) {
+    this.pendingData = geojson;
     const src = this.map.getSource('stations');
     if (src) src.setData(geojson);
   }
 
   setGenre(genre) {
+    this.genre = genre || 'all';
     const map = this.map;
     if (!map.getLayer('stations-dot')) return;
     const isAll = !genre || genre === 'all';
