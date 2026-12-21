@@ -72,22 +72,30 @@ async function boot() {
     if (loaderStatus && text) loaderStatus.textContent = text;
   };
 
-  liquid = new LiquidLayer($('liquid'));
-  liquid.setProjector((lon, lat) => map.map.project([lon, lat]));
-
-  map = new StationMap({
-    container: 'map',
-    onSelect: (id) => selectStation(id, { source: 'map' }),
-    onViewChange: debounce(() => {
-      if (state.panel === 'index') renderPanel();
-    }, 180)
-  });
-
   try {
-    await Promise.race([
-      Promise.all([loadData(setProgress), map.ready]),
-      new Promise((resolve) => setTimeout(resolve, 16000))
-    ]);
+    if (!window.maplibregl) throw new Error('The map engine did not load');
+
+    liquid = new LiquidLayer($('liquid'));
+    map = new StationMap({
+      container: 'map',
+      onSelect: (id) => selectStation(id, { source: 'map' }),
+      onViewChange: debounce(() => {
+        if (state.panel === 'index') renderPanel();
+      }, 180)
+    });
+    liquid.setProjector((lon, lat) => map.map.project([lon, lat]));
+
+    let startupTimer;
+    try {
+      await Promise.race([
+        Promise.all([loadData(setProgress), map.ready]),
+        new Promise((resolve, reject) => {
+          startupTimer = setTimeout(() => reject(new Error('The atlas is taking longer than expected to load')), 45000);
+        })
+      ]);
+    } finally {
+      clearTimeout(startupTimer);
+    }
   } catch (err) {
     showLoadError(err);
     return;
@@ -121,7 +129,10 @@ async function boot() {
 
   setTimeout(() => {
     const loader = $('loader');
-    if (loader) loader.classList.add('is-done');
+    if (loader) {
+      loader.classList.add('is-done');
+      loader.setAttribute('aria-hidden', 'true');
+    }
   }, 260);
 
   booted = true;
@@ -412,7 +423,7 @@ function onPlayerChange({ status, station, detail }) {
   if (map) map.setPlaying(status === 'playing');
   syncSignalPulse();
   if (viz) {
-    viz.setActive(status === 'playing');
+    viz.setActive(status === 'playing' || status === 'loading');
     viz.setLevel(status === 'playing' ? 0.6 : 0);
   }
   syncTransport();
@@ -487,7 +498,7 @@ function ensureViz() {
   if (!viz) {
     viz = new SignalViz(canvas);
     if (player) {
-      viz.setActive(player.status === 'playing');
+      viz.setActive(player.status === 'playing' || player.status === 'loading');
       viz.setLevel(player.status === 'playing' ? 0.6 : 0);
     }
   } else {
@@ -650,7 +661,32 @@ function writeHash(id) {
 
 /* ---------------- events ---------------- */
 
+function bindPaperPresses() {
+  const selector = '.tbtn, .mapbtn, .chip, .row, .result, .detail__play, .detail__save, .detail__back, .iconbtn, .pbtn, .search__clear';
+  document.addEventListener('click', (event) => {
+    if (event.detail === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const control = event.target.closest(selector);
+    if (!control || control.disabled) return;
+
+    const rect = control.getBoundingClientRect();
+    const diameter = Math.ceil(Math.hypot(rect.width, rect.height) * 1.25);
+    const ripple = document.createElement('span');
+    ripple.className = 'paper-ripple';
+    ripple.style.width = ripple.style.height = `${diameter}px`;
+    ripple.style.left = `${event.clientX - rect.left - diameter / 2}px`;
+    ripple.style.top = `${event.clientY - rect.top - diameter / 2}px`;
+    control.querySelector('.paper-ripple')?.remove();
+    control.classList.add('has-paper-ripple');
+    control.appendChild(ripple);
+    ripple.addEventListener('animationend', () => {
+      ripple.remove();
+      if (!control.querySelector('.paper-ripple')) control.classList.remove('has-paper-ripple');
+    }, { once: true });
+  }, true);
+}
+
 function bindUI() {
+  bindPaperPresses();
   $('genreChips').addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');
     if (chip) setGenre(chip.dataset.genre);

@@ -20,10 +20,10 @@ uniform vec2 u_res;
 uniform float u_time;
 uniform vec4 u_rings[6];
 
-/* the house accent, with just enough drift to read as refraction */
+/* The house accent stays within the atlas's burnt-red ink palette. */
 vec3 fringe(float t) {
-  vec3 c = 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)));
-  return mix(vec3(0.66, 0.25, 0.11), c, 0.22);
+  float variation = 0.5 + 0.5 * cos(6.28318 * t);
+  return mix(vec3(0.69, 0.263, 0.114), vec3(0.78, 0.34, 0.18), variation * 0.12);
 }
 
 void main() {
@@ -44,10 +44,10 @@ void main() {
     /* a wavefront slows as it spends itself */
     float reach = pow(age, 0.62);
     float radius = reach * u_res.y * 0.27;
-    float width = 1.2 + age * 4.2;
+    float width = 1.05 + age * 2.0;
 
     float core = exp(-pow((d - radius) / width, 2.0));
-    float halo = exp(-pow((d - radius) / (width * 4.5), 2.0)) * 0.07;
+    float halo = exp(-pow((d - radius) / (width * 3.8), 2.0)) * 0.035;
 
     float t = atan(p.y, p.x) * 0.159 + age * 0.22 + float(i) * 0.11;
     vec3 col = fringe(t);

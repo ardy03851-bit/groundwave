@@ -1,6 +1,5 @@
-/* Signal droplet: a bead of dark liquid sitting in the player bar.
-   Glossy body, prismatic meniscus at the rim, concentric ripples that
-   respond to the audio level. Rendered with a fragment shader. */
+/* On-air mark: a clean, matte ink-and-paper radio stamp rendered in WebGL.
+   Its restrained signal cadence only animates while the receiver is active. */
 
 const VERT = `
 attribute vec2 a_pos;
@@ -18,68 +17,36 @@ uniform float u_level;
 uniform float u_active;
 uniform float u_aspect;
 
-vec3 spectral(float t) {
-  vec3 c = 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)));
-  return mix(vec3(0.90, 0.88, 0.82), c, 0.55);
-}
-
 void main() {
   vec2 p = (v_uv - 0.5) * 2.0;
   p.x *= u_aspect;
-
-  float lvl = u_level;
-  float t = u_time;
-  float ang = atan(p.y, p.x);
   float r = length(p);
+  float inside = 1.0 - smoothstep(0.88, 0.91, r);
+  float edge = 1.0 - smoothstep(0.02, 0.055, abs(r - 0.85));
 
-  /* the bead breathes and, while playing, trembles with the signal */
-  float wob = sin(ang * 3.0 + t * 0.85) * 0.016
-            + sin(ang * 5.0 - t * 1.25) * 0.010
-            + sin(ang * 8.0 + t * 2.10) * 0.006 * (0.3 + lvl);
-  float R = 0.60 + wob * (0.5 + lvl * 1.4) + lvl * 0.012;
+  // A small ink-and-paper radio stamp: clean geometry, no grain or glow.
+  vec3 ink = vec3(0.105, 0.098, 0.083);
+  vec3 paper = vec3(0.925, 0.902, 0.842);
+  vec3 signal = vec3(0.690, 0.263, 0.114);
+  vec3 col = ink * inside + paper * edge * 0.78;
 
-  float d = r - R;
+  vec2 origin = vec2(0.0, -0.20);
+  float d = length(p - origin);
+  float upper = smoothstep(-0.025, 0.025, p.y - origin.y);
+  float arcs = 0.0;
+  arcs = max(arcs, (1.0 - smoothstep(0.026, 0.052, abs(d - 0.24))) * upper);
+  arcs = max(arcs, (1.0 - smoothstep(0.026, 0.052, abs(d - 0.43))) * upper);
+  arcs = max(arcs, (1.0 - smoothstep(0.026, 0.052, abs(d - 0.62))) * upper);
+  float cadence = mix(0.86, 0.98, 0.5 + 0.5 * sin(u_time * 2.1)) * (0.92 + u_level * 0.08);
+  cadence = mix(1.0, cadence, u_active);
+  col = mix(col, paper, arcs * cadence * inside);
 
-  /* soft cast shadow, so the bead sits on the paper */
-  float shadow = smoothstep(R + 0.34, R - 0.02, r) * 0.10;
+  float core = 1.0 - smoothstep(0.055, 0.078, d);
+  col = mix(col, signal, core * inside);
 
-  /* body: a dome lit from the upper left */
-  float inside = 1.0 - smoothstep(-0.012, 0.012, d);
-  vec2 q = p / max(R, 0.001);
-  float nz = sqrt(max(0.0, 1.0 - min(1.0, dot(q, q))));
-  vec3 nrm = vec3(q, nz);
-  vec3 light = normalize(vec3(-0.45, 0.62, 0.72));
-
-  float diff = clamp(dot(nrm, light), 0.0, 1.0);
-  float spec = pow(clamp(dot(reflect(-light, nrm), vec3(0.0, 0.0, 1.0)), 0.0, 1.0), 26.0);
-
-  vec3 core = vec3(0.062, 0.056, 0.047);
-  vec3 body = core + vec3(0.195, 0.19, 0.175) * pow(diff, 1.9);
-  body = mix(body, vec3(0.055, 0.052, 0.046), smoothstep(0.35, 1.0, nz * 0.9 + 0.1) * 0.35);
-
-  /* internal ripple, like a disturbance passing through the liquid */
-  float ring = sin(r * 21.0 - t * 3.2 + sin(ang * 2.0) * 0.8);
-  body += vec3(0.075, 0.072, 0.062) * ring * 0.30 * lvl * inside * smoothstep(0.0, 0.3, r);
-
-  /* transmitted colour gathering near the meniscus */
-  body = mix(body, spectral(ang * 0.16 + t * 0.03) * 0.42, smoothstep(0.55, 0.98, r / R) * 0.5 * (0.35 + lvl * 0.5));
-
-  body += vec3(0.85, 0.83, 0.76) * spec * (0.55 + lvl * 0.35);
-
-  /* prismatic meniscus: the thin iridescent edge of the liquid */
-  float rimPos = abs(d);
-  float rim = exp(-pow(rimPos / 0.042, 2.0));
-  vec3 rimCol = spectral(ang * 0.159 + t * 0.05);
-  float rimAmt = rim * (0.54 + lvl * 0.40);
-
-  vec3 col = body * inside + rimCol * rimAmt;
-  float alpha = inside * 0.96 + rimAmt * 0.75 + shadow * (1.0 - inside);
-
-  col += vec3(0.10, 0.095, 0.085) * shadow;
-  alpha *= u_active > 0.5 ? 1.0 : 0.86;
-
+  float alpha = inside;
   if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col / max(alpha, 0.001), alpha);
+  gl_FragColor = vec4(col, alpha);
 }`;
 
 function compile(gl, type, src) {
@@ -139,7 +106,6 @@ export class SignalViz {
     this.resize();
     this.draw();
     if (this.reduced) return;
-    this.start();
   }
 
   resize() {
@@ -157,8 +123,9 @@ export class SignalViz {
 
   setActive(active) {
     this.active = active;
-    if (!active) this.target = Math.min(this.target, 0.06);
-    if (!this.reduced && !this.raf) this.start();
+    if (!active) this.target = 0;
+    if (!this.reduced && (active || this.level > 0.01) && !this.raf) this.start();
+    if (!active && this.level <= 0.01) this.stop();
     this.draw();
   }
 
@@ -178,6 +145,12 @@ export class SignalViz {
       const wobble = 0.75 + 0.25 * Math.sin(this.time * 1.9) * Math.sin(this.time * 0.7);
       const goal = this.target * wobble;
       this.level += (goal - this.level) * Math.min(1, dt * 5);
+      if (!this.active && this.level < 0.005) {
+        this.level = 0;
+        this.draw();
+        this.raf = null;
+        return;
+      }
       this.draw();
       this.raf = requestAnimationFrame(tick);
     };
