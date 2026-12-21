@@ -683,6 +683,34 @@ a:hover { text-decoration-color: var(--ink); }
   color: var(--ink);
   background: var(--paper-3);
 }
+.info__kbdrow kbd + kbd { margin-left: 4px; }
+
+/* A single way through to the customise sheet, cut like a die-cut tab. */
+.info__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 18px 0 4px;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r);
+  box-shadow: 0 1px 0 var(--rule-2);
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.info__link:hover { background: var(--paper-3); border-color: var(--ink-3); }
+.info__link-arrow { transition: transform var(--dur) var(--ease); }
+.info__link:hover .info__link-arrow { transform: translateX(3px); }
+@media (prefers-reduced-motion: reduce) {
+  .info__link:hover .info__link-arrow { transform: none; }
+}
 .info__credits p { font-size: 11.5px; color: var(--ink-3); }
 
 /* ---------------- player bar ---------------- */
@@ -1435,19 +1463,38 @@ a:hover { text-decoration-color: var(--ink); }
   outline-offset: 3px;
 }
 
-/* Map: a short paper flare at the transmitter that was just tuned. */
-.flare {
-  position: fixed;
-  z-index: 3;
-  width: 132px;
-  height: 150px;
-  margin-left: -66px;
-  margin-top: -126px;
-  pointer-events: none;
+/* Loader: the entry cutscene and the failure ember.
+   The cutscene is a full-bleed opaque stage above the loader copy, so the burn
+   is the whole first impression and the cross-fade reveals the bay underneath. */
+.loader__intro {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: var(--paper);
   opacity: 0;
-  transition: opacity 240ms var(--ease);
+  pointer-events: none;
+  transition: opacity 520ms var(--ease);
 }
-.flare.is-lit { opacity: 1; }
+.loader__intro.is-live { opacity: 1; }
+.loader__intro.is-spent { opacity: 0; }
+.loader__intro canvas { display: block; width: 100%; height: 100%; }
+
+/* The fire that used to burn under the station dot now burns when the atlas
+   itself cannot arrive — a lost signal deserves a picture, not small print. */
+.loader__ember {
+  position: relative;
+  width: 116px;
+  height: 132px;
+  margin: 0 auto 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 400ms var(--ease);
+}
+.loader.is-error .loader__ember { opacity: 1; }
+.loader__ember canvas { display: block; }
+/* The fire takes the mark's place rather than stacking on top of it. */
+.loader.is-error .loader__brand { display: none; }
+.loader.is-error .loader__intro { display: none; }
 
 /* Text highlight: the tape sits behind the words, so the words stay ink. */
 .panel__title { position: relative; z-index: 0; }
@@ -1525,4 +1572,142 @@ a:hover { text-decoration-color: var(--ink); }
   overflow: visible;
   opacity: 1;
   pointer-events: auto;
+}
+
+/* ============================================================================
+   Transport deck, on-air beacon, tablet volume, card polish
+   ========================================================================= */
+
+/* The three transport keys are drawn by one cut-paper deck. The DOM buttons
+   stay in the document — and in the tab order — so keyboard and assistive tech
+   keep the transport they already knew; only their pixels are handed over. */
+.transport {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.transport__deck {
+  display: none;
+  position: relative;
+  width: 156px;
+  height: 51px;
+  touch-action: manipulation;
+}
+.transport.has-deck .transport__deck { display: block; }
+.transport.has-deck .player__controls {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+/* Keyboard focus has to be visible even though the buttons are transparent. */
+.transport:focus-within .transport__deck {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* Tablet transport: a deck you can hit with a thumb from the sofa. */
+@media (min-width: 701px) and (max-width: 1180px) {
+  .transport__deck { width: 176px; height: 57px; }
+}
+/* No shader, no deck: the plain buttons come straight back. */
+.transport.no-deck .transport__deck { display: none; }
+
+/* Phone: the bar is 360–420 px wide, so the deck gives up width rather than
+   squeezing the station name. Height follows to keep the cut-paper aspect. */
+@media (max-width: 480px) {
+  .transport__deck { width: 132px; height: 43px; }
+  .statusdot.has-beacon { width: 18px; height: 18px; margin: -5px 1px -5px -4px; }
+}
+
+/* The on-air dot: one printed dot, harmonic paper rings while playing. */
+.statusdot.has-beacon {
+  width: 22px;
+  height: 22px;
+  margin: -6px 1px -6px -5px;
+  border-radius: 0;
+  background: none;
+  flex: none;
+}
+.statusdot.has-beacon canvas { display: block; }
+.player.is-playing .statusdot.has-beacon { background: none; }
+.statusdot.is-plain { width: 6px; height: 6px; }
+.player.is-loading .statusdot.has-beacon { background: var(--ink-2); }
+
+/* Volume: on a tablet the dial is the primary control, so it gets a
+   thumb-sized face rather than the desktop 46 px. */
+@media (min-width: 701px) {
+  .volume__knob { width: 52px; height: 52px; }
+}
+@media (min-width: 701px) and (max-width: 1180px),
+       (min-width: 701px) and (pointer: coarse) {
+  .volume__knob { width: 60px; height: 60px; }
+  .volume { margin-right: 4px; }
+  .volume.no-knob .volume__slider { width: 132px; height: 20px; }
+}
+
+/* Cards: one radius, one hairline, one hover. Quiet on purpose. */
+.row,
+.result,
+.detail__note,
+.panel__body .empty {
+  border-radius: 0;
+}
+.row {
+  /* Long station lists scroll better when off-screen rows cost nothing. */
+  content-visibility: auto;
+  contain-intrinsic-size: 47px;
+}
+.row[aria-current='true'] { box-shadow: inset 2px 0 0 var(--accent); }
+.row:active { background: var(--paper-3); }
+.chip {
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.chip:active { background: var(--paper-3); }
+.tbtn:active { background: var(--paper-4); }
+.detail__play:active,
+.pbtn--play:active { transform: translateY(1px); }
+.detail__play,
+.pbtn--play {
+  transition: background var(--dur) var(--ease), transform 90ms var(--ease);
+}
+/* The panel head keeps a printed rule so sheets read as separate sheets. */
+.panel__head { border-bottom: 1px solid var(--rule); }
+/* Numbers that move should not jitter. */
+.loader__percent,
+.chip__n,
+.tbtn__count { font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .loader__intro { transition: none; }
+  .loader__ember { transition: none; }
+  .detail__play:active,
+  .pbtn--play:active { transform: none; }
+}
+
+/* ---------------- paper tints (customise page) ---------------- */
+
+html[data-paper='chalk'] {
+  --paper: #eef0ef;
+  --paper-2: #f7f8f7;
+  --paper-3: #e3e7e6;
+  --paper-4: #d6dbda;
+  --ink: #191b1b;
+  --ink-2: #454a4a;
+  --ink-3: #767d7c;
+  --rule: #d3d8d6;
+  --rule-2: #bcc3c1;
+}
+html[data-paper='dusk'] {
+  --paper: #e3ddcf;
+  --paper-2: #efeade;
+  --paper-3: #d8d1c0;
+  --paper-4: #cbc3b0;
+  --ink: #241f18;
+  --ink-2: #4d4538;
+  --ink-3: #837a68;
+  --rule: #cbc2ad;
+  --rule-2: #b3a892;
 }

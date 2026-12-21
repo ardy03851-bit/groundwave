@@ -33,20 +33,21 @@ numeral. Selecting a station drops a red core with a thin paper ring.
 ## The WebGL work
 
 The interface is drawn as cut paper: flat matte fills, crisp die-cut edges, directional
-shadows, and no grain anywhere. Seven small shaders in `assets/js/fx/` carry that language
-across the atlas, mounted from a single place (`assets/js/effects.js`) so the controller
-never talks to a shader directly.
+shadows, and no grain anywhere. Eleven small shaders in `assets/js/fx/` carry that
+language across the atlas, mounted from a single place (`assets/js/effects.js`) so the
+controller never talks to a shader directly. Every one is a stand-alone classic script that
+registers itself on `window` and keeps its own Canvas 2D fallback.
 
 1. **Vector map** — MapLibre GL draws OpenFreeMap's planet tiles through a custom paper
    cartographic style: pale sea, cream land, hairline coastlines, letterspaced place
    labels, and station geometry rendered as native GL layers rather than DOM markers.
 2. **Signal layer** — a full-screen canvas above the map, drawn only while a transmission
-   is marking itself. Choosing a station sends a cut-paper flare outward from its
+   is marking itself. Choosing a station sends a cut-paper mark outward from its
    transmitter: a soft paper wash, three die-cut rings each carrying an ink shadow and an
-   ivory cut edge, a fan of survey ticks and a short core flash, with a gouache flame
-   rising from the point. While the station stays on air a quiet pair of rings returns
-   every few seconds. Nothing is drawn when the map is idle, and the whole layer is one
-   shader pass.
+   ivory cut edge, a fan of survey ticks and a short core flash. While the station stays on
+   air a quiet pair of rings returns every few seconds. Rings only — the fire that used to
+   rise here has moved to the entry. Nothing is drawn when the map is idle, and the whole
+   layer is one shader pass.
 3. **Connection fire** — the player bar carries a paper flame instead of a level meter.
    Its size and steadiness follow the measured link: offline (no flame), weak (a sputtering
    ember), fair, strong, peak (a tall, still flame). The reading comes from
@@ -68,12 +69,30 @@ never talks to a shader directly.
   behind it for keyboard and assistive technology.
 - **Labels** — the panel title and the station name get a scissor-cut tape that sweeps in
   when the panel or the station changes.
-- **Map** — a short paper flare burns at the transmitter you just tuned.
+- **Transport** — back, play/pause and forward are one cut-paper deck: a coral medallion
+  that morphs between play and pause, two machined wing keys, and a recessed rail whose
+  filament runs while a station is live. The three DOM buttons stay in the document and in
+  the tab order underneath it, so keyboard and screen-reader users keep the transport they
+  already had; without WebGL the deck stands down and the plain keys are visible again.
+- **On-air beacon** — the player's status dot is a printed dot that emits harmonic paper
+  rings while a station is playing, and holds still when it is not.
 
-All of them respect `prefers-reduced-motion`, none respond to a finger dragged across the
-map, and none keep a render loop alive while idle.
+Press animations are assigned by what a control *does*, not to every control that exists:
+a stamp on a station, a fold on a genre filter, a confetti burst on Shuffle (a surprise
+should feel like one), a quiet ripple on a panel sheet. Map zoom, close crosses, the clear
+button and the mute toggle get nothing — they are used dozens of times a minute, and a ring
+under each of those stops reading as weight and starts reading as noise.
 
-At startup, a small radio-and-fire mark and a layered paper curtain frame the loader. The
+All of them respect `prefers-reduced-motion` (and the customise sheet's **Calm** setting,
+which throws the same switch), none respond to a finger dragged across the map, and none
+keep a render loop alive while idle.
+
+At startup, a cut-paper entry burn comes first: a glass orb engulfed in paper flame, once
+per session, over the loader — smoking ivory through ember, amber and crimson, then
+cross-fading to the loader composition underneath. Any touch or key cuts it short and the
+loader takes over; a device without WebGL never sees it at all.
+
+Below that, a small radio-and-fire mark and a layered paper curtain frame the loader. The
 mark spins above the title while a cut-paper bay underneath fills with the real
 station-index progress. The bay is not a decoration: it is measured from the live DOM
 progress rule, so it sits exactly where the readable meter sits and can never be drawn
@@ -83,6 +102,25 @@ staggered cut-paper sheets with a slant, a bow and a clean edge shadow. Both tem
 WebGL canvases are released after the reveal; a paper progress bar and static SVG mark
 remain as graceful fallbacks, and the reveal always completes — a watchdog hands control
 back to the app even if the GPU drops a frame or loses its context.
+
+## Customising
+
+`customise.html` is a second page in the same paper: one column of cards over a slow,
+non-interactive paper wash (no pointer listeners at all — it cannot be stirred). It holds
+three stored decisions and nothing else:
+
+- **Paper** — Ivory, Chalk or Dusk. The tokens move on `<html>`, and because MapLibre paints
+  its own canvas the same choice is pushed into the style as paint properties, so the sea
+  and the page are always the same stock.
+- **Motion** — Full or Calm. Calm throws the same switch as `prefers-reduced-motion`: the
+  entry burn, press layer, search tuner, deck and beacon stand down; the controls, including
+  the volume dial, keep working.
+- **Signal fire** — off leaves the player's printed signal bars instead of the flame.
+
+The choice is written to `localStorage` and re-applied by an inline script in `<head>` of
+both pages before the first paint, so a tinted atlas never flashes ivory, and the atlas
+picks up a change made in the other tab through its `storage` listener. The page's transport
+deck is the real deck: play runs the wash, back and forward step the paper.
 
 ## Station logos
 

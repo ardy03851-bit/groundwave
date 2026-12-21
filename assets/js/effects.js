@@ -12,7 +12,10 @@
      knob           the volume dial           — circular paper controller
      connection     the player's signal mark  — offline → peak
      highlight      panel title + station name — tape sweeps in on change
-     flare          the map                   — paper fire at the transmitter
+     ember          loader failure            — a small fire that says "lost"
+     cutscene       the entry                 — one burn, once a session
+     deck           the player transport      — cut-paper back/play/forward
+     beacon         the on-air dot            — one dot, harmonic rings
 
    Every mount is defensive: a missing global, a lost context or a throw while
    constructing leaves the plain DOM control exactly as it was. */
@@ -36,13 +39,22 @@ const SIGNAL_LABEL = {
 };
 
 /* Which press animation each kind of control gets. One canvas serves them all,
-   so the mode just changes between presses — never two animating at once. */
+   so the mode just changes between presses — never two animating at once.
+
+   The pages are mostly quiet: a press only happens where a control is a real
+   commitment (a station, a filter, a sheet closing). Small icon buttons get
+   nothing — they are used constantly, and a ring under every zoom click turns
+   the map into a toy. `null` means "no paper, just the button". */
 const PRESS_MODE = {
-  transport: 'stamp',
-  chip: 'stamp',
+  station: 'stamp',
+  chip: 'fold',
+  sheet: 'ripple',
   control: 'ripple',
-  row: 'ripple'
+  shuffle: 'confetti',
+  transport: 'stamp'
 };
+
+const MODE_NAMES = new Set(['ripple', 'stamp', 'fold', 'confetti']);
 
 function has(global, name) {
   return typeof global[name] === 'function';
@@ -67,11 +79,17 @@ export class AtlasEffects {
     this.knob = null;
     this.signal = null;
     this.signalHost = null;
-    this.flare = null;
-    this.flareHost = null;
-    this.flareTimer = null;
+    this.ember = null;
+    this.emberHost = null;
+    this.deck = null;
+    this.deckHost = null;
+    this.beacon = null;
+    this.beaconHost = null;
+    this.intro = null;
+    this.introHost = null;
     this.highlights = new Map();
     this.connection = null;
+    this.fireEnabled = true;
     this._pressUnavailable = false;
   }
 
@@ -79,6 +97,10 @@ export class AtlasEffects {
 
   press(el, event, kind = 'control') {
     if (!el || this.reduced || this._pressUnavailable) return false;
+    const mode = PRESS_MODE[kind];
+    /* `kind` may also be a raw preset name; anything unmapped stays silent. */
+    const preset = mode || (typeof kind === 'string' && MODE_NAMES.has(kind) ? kind : null);
+    if (!preset) return false;
     if (!this.presses) {
       if (!has(window, 'WebGLPaperPressLayer')) {
         this._pressUnavailable = true;
@@ -93,7 +115,7 @@ export class AtlasEffects {
     }
     /* The ripple hugs the control: no bleed past the bar it sits in. */
     if (this.presses.options) {
-      this.presses.options.mode = PRESS_MODE[kind] || 'ripple';
+      this.presses.options.mode = preset;
       this.presses.options.overflowPad = Math.min(14, Math.max(6, el.offsetHeight * 0.22));
     }
     const x = event && typeof event.clientX === 'number' ? event.clientX : undefined;
@@ -195,6 +217,13 @@ export class AtlasEffects {
   mountSignal(host, { mode = 'fair' } = {}) {
     if (!host) return;
     this.signalHost = host;
+    this.labelSignal(SIGNAL_LABEL[mode] || 'Signal');
+    /* A stored "no fire" choice is not a failure: the printed bars are the
+       intended look, so they get the same quiet treatment. */
+    if (this.fireEnabled === false) {
+      host.classList.add('is-static');
+      return;
+    }
     this.signal = guard('connection fire', () => new window.WebGLPaperConnectionFire(host, { mode }));
     if (!this.signal || !this.signal.gl || !this.signal.getMode) {
       this.signal = null;
@@ -264,14 +293,15 @@ export class AtlasEffects {
     if (fx && typeof fx.setActive === 'function') fx.setActive(!!active);
   }
 
-  /* ---------------- map flare ---------------- */
+  /* ---------------- loader failure ember ---------------- */
 
-  mountFlare(host) {
-    if (!host || this.reduced) return;
-    this.flareHost = host;
-    /* A warm signal flare: the atlas never shows a pure yellow flame, but this
-       one only burns for a second and a half under the transmitter. */
-    this.flare = guard('map flare', () => new window.WebGLPaperFireEffect(host, {
+  /* The fire used to be lit under the station dot on the atlas. It now has one
+     job: when the atlas cannot load at all, a small fire is a better sentence
+     than an errata line. Silent otherwise. */
+  mountEmber(host) {
+    if (!host || this.reduced || this.ember) return;
+    this.emberHost = host;
+    this.ember = guard('failure ember', () => new window.WebGLPaperFireEffect(host, {
       colorSmoke: [0.415, 0.373, 0.290],
       colorOuter: [0.690, 0.263, 0.114],
       colorMid: [0.800, 0.365, 0.140],
@@ -279,40 +309,173 @@ export class AtlasEffects {
       colorCore: [0.973, 0.949, 0.886],
       stopMotionFps: 12
     }));
-    if (!this.flare || !this.flare.gl) {
-      this.flare = null;
+    if (!this.ember || !this.ember.gl) {
+      this.ember = null;
       return;
     }
-    if (this.flare.setPaused) this.flare.setPaused(true);
+    if (this.ember.setPaused) this.ember.setPaused(true);
   }
 
-  /* A paper flame goes up where the station sits on the atlas. */
-  flareAt(x, y) {
-    if (!this.flare || !this.flareHost) return;
-    this.flareHost.style.left = `${Math.round(x)}px`;
-    this.flareHost.style.top = `${Math.round(y)}px`;
-    this.flareHost.classList.add('is-lit');
-    if (this.flare.setPaused) this.flare.setPaused(false);
-    if (typeof this.flare.triggerGust === 'function') this.flare.triggerGust(0.5, 0.28);
-    clearTimeout(this.flareTimer);
-    this.flareTimer = setTimeout(() => {
-      if (!this.flareHost) return;
-      this.flareHost.classList.remove('is-lit');
-      if (this.flare && this.flare.setPaused) this.flare.setPaused(true);
-    }, 1500);
+  lightEmber() {
+    if (!this.ember || !this.emberHost) return;
+    this.emberHost.classList.add('is-lit');
+    if (this.ember.setPaused) this.ember.setPaused(false);
+    if (typeof this.ember.triggerGust === 'function') this.ember.triggerGust(0.5, 0.3);
+  }
+
+  /* ---------------- entry cutscene ---------------- */
+
+  mountIntro(host, { duration = 2600, onDone } = {}) {
+    if (!host || this.reduced || this.intro) return null;
+    this.introHost = host;
+    this.intro = guard('entry cutscene', () => new window.WebGLGlassOrbFireCutscene(host, {
+      duration,
+      autoPlay: true,
+      /* Full-bleed glass and flame at 2x is the most expensive frame in the
+         atlas; at 1.25 the fire is soft anyway and a tablet keeps its frames. */
+      maxDpr: 1.25,
+      onComplete: () => {
+        if (this.introHost) this.introHost.classList.add('is-spent');
+        this._introDone = null;
+        if (typeof onDone === 'function') onDone();
+        /* Let the cross-fade finish, then drop the context entirely. */
+        window.setTimeout(() => this.destroyIntro(), 620);
+      }
+    }));
+    /* The entry burn is the most expensive frame in the atlas: without a GPU it
+       is a full-screen 2D fire over a loader that is already working, so the
+       loader composition is the entry instead. */
+    if (this.intro && !this.intro._gl) {
+      try { this.intro.destroy(); } catch (err) { /* nothing to keep */ }
+      this.intro = null;
+      this.introHost = null;
+      host.innerHTML = '';
+      return null;
+    }
+    if (this.intro) {
+      host.classList.add('is-live');
+      this._introDone = typeof onDone === 'function' ? onDone : null;
+    }
+    return this.intro;
+  }
+
+  /* Touch or key: jump to the last frame and let it fade, rather than cutting
+     a shader mid-burn. */
+  skipIntro() {
+    if (!this.intro) return;
+    const intro = this.intro;
+    if (typeof intro.setProgress === 'function') intro.setProgress(1);
+    if (this.introHost) this.introHost.classList.add('is-spent');
+    if (this._introDone) {
+      const done = this._introDone;
+      this._introDone = null;
+      done();
+    }
+    window.setTimeout(() => this.destroyIntro(), 420);
+  }
+
+  destroyIntro() {
+    if (this.intro && typeof this.intro.destroy === 'function') {
+      try { this.intro.destroy(); } catch (err) { /* the loader is going anyway */ }
+    }
+    if (this.introHost) {
+      this.introHost.classList.remove('is-live', 'is-spent');
+      this.introHost.innerHTML = '';
+    }
+    this.intro = null;
+    this.introHost = null;
+    this._introDone = null;
+  }
+
+  /* ---------------- transport deck ---------------- */
+
+  mountDeck(host, { playing = false, onToggle, onBack, onForward } = {}) {
+    if (!host || this.reduced || this.deck) return null;
+    this.deckHost = host;
+    this.deck = guard('transport deck', () => new window.WebGLPaperMediaDeck(host, {
+      playing,
+      maxDpr: 2,
+      onToggle: (next) => { if (typeof onToggle === 'function') onToggle(next); },
+      onBack: () => { if (typeof onBack === 'function') onBack(); },
+      onForward: () => { if (typeof onForward === 'function') onForward(); }
+    }));
+    if (!this.deck || !this.deck.gl) {
+      /* No shader: the real buttons stay on screen and in charge. */
+      if (this.deck && typeof this.deck.destroy === 'function') {
+        try { this.deck.destroy(); } catch (err) { /* nothing to keep */ }
+      }
+      this.deck = null;
+      if (host) host.classList.add('is-unavailable');
+      const wrap = host && host.closest('.transport');
+      if (wrap) wrap.classList.add('no-deck');
+      return null;
+    }
+    host.classList.add('has-deck');
+    return this.deck;
+  }
+
+  /* Sync from the player without re-triggering its own callback. */
+  setDeckPlaying(playing) {
+    const deck = this.deck;
+    if (!deck || typeof deck.setPlaying !== 'function') return;
+    const cb = deck.onToggle;
+    deck.onToggle = null;
+    deck.setPlaying(!!playing);
+    deck.onToggle = cb;
+  }
+
+  showDeck(visible) {
+    if (!this.deck) return;
+    if (visible) this.deck.resume();
+    else this.deck.pause();
+  }
+
+  /* ---------------- on-air beacon ---------------- */
+
+  mountBeacon(host) {
+    if (!host || this.reduced || this.beacon) return null;
+    this.beaconHost = host;
+    this.beacon = guard('on-air beacon', () => new window.WebGLPaperBeaconRings(host, {
+      speed: 0.72,
+      interactive: false,
+      maxDpr: 2
+    }));
+    if (!this.beacon || (!this.beacon.gl && !this.beacon.ctx2d)) {
+      if (this.beacon && typeof this.beacon.destroy === 'function') {
+        try { this.beacon.destroy(); } catch (err) { /* nothing to keep */ }
+      }
+      this.beacon = null;
+      return null;
+    }
+    /* Idle until the station is actually on air. */
+    if (this.beacon.pause) this.beacon.pause();
+    if (host) host.classList.add('has-beacon');
+    return this.beacon;
+  }
+
+  setBeaconLive(live) {
+    if (!this.beacon) return;
+    if (live) {
+      if (this.beacon.resume) this.beacon.resume();
+      if (typeof this.beacon.emitSurge === 'function') this.beacon.emitSurge();
+    } else if (this.beacon.pause) {
+      this.beacon.pause();
+    }
   }
 
   /* ---------------- lifecycle ---------------- */
 
   destroy() {
-    clearTimeout(this.flareTimer);
     const kill = (fx) => { if (fx && typeof fx.destroy === 'function') { try { fx.destroy(); } catch (err) { /* ignore */ } } };
     kill(this.presses);
     kill(this.tuning);
     kill(this.save);
     kill(this.knob);
     kill(this.signal);
-    kill(this.flare);
+    kill(this.ember);
+    kill(this.deck);
+    kill(this.beacon);
+    kill(this.intro);
     this.highlights.forEach(kill);
     this.highlights.clear();
     if (this.connection) this.connection.destroy();
@@ -321,9 +484,15 @@ export class AtlasEffects {
     this.save = null;
     this.knob = null;
     this.signal = null;
-    this.flare = null;
+    this.ember = null;
+    this.deck = null;
+    this.beacon = null;
+    this.intro = null;
     this.connection = null;
-    this.flareHost = null;
+    this.emberHost = null;
+    this.deckHost = null;
+    this.beaconHost = null;
+    this.introHost = null;
     this.tuningHost = null;
     this.signalHost = null;
   }

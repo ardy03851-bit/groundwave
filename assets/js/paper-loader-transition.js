@@ -306,10 +306,24 @@
       this.bay = [0.0, 0.0, 0.0, 0.0];
       this.seamY = 0.0;
       this.lastDraw = 0;
+      /* The cover sheet only needs repainting when the canvas or the bay moves. */
+      this._sheetDirty = true;
+      /* Whether the driver actually kept the buffer between frames decides
+         which loading pass runs: scissored at full rate if it did, full-frame
+         and throttled if it did not. */
+      this._preserve = false;
 
-      const glOpts = { alpha: true, premultipliedAlpha: true, antialias: true };
+      /* preserveDrawingBuffer lets the closed sheet be painted once and then
+         only the bay's strip repainted: at the same refresh rate this is a
+         fraction of the full-screen fill cost, and it is what keeps the bar
+         at 60 fps on a tablet. */
+      const glOpts = { alpha: true, premultipliedAlpha: true, antialias: true, preserveDrawingBuffer: true };
       this.gl = this.canvas.getContext('webgl', glOpts) ||
                 this.canvas.getContext('experimental-webgl', glOpts);
+      if (this.gl && typeof this.gl.getContextAttributes === 'function') {
+        const attrs = this.gl.getContextAttributes();
+        this._preserve = !!(attrs && attrs.preserveDrawingBuffer);
+      }
       if (!this.gl) {
         this.isUnavailable = true;
         this.canvas.remove();
@@ -399,6 +413,7 @@
     setBayElement(element) {
       this.bayElement = element || null;
       this._measureBay();
+      this._sheetDirty = true;
       if (this.gl && !this.isDestroyed && this.phase !== 'IDLE') this._renderFrame();
     }
 
@@ -432,7 +447,9 @@
 
     resize() {
       if (!this.gl || this.isDestroyed) return;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      /* Native resolution: a 1.5 cap made the thin bay and the die-cut edges
+         read soft on any 2x display. */
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
       const rect = this.container.getBoundingClientRect();
       const w = Math.floor(Math.max(1, rect.width || window.innerWidth) * this.dpr);
       const h = Math.floor(Math.max(1, rect.height || window.innerHeight) * this.dpr);
@@ -440,8 +457,10 @@
         this.canvas.width = w;
         this.canvas.height = h;
         this.gl.viewport(0, 0, w, h);
+        this._sheetDirty = true;
       }
       this._measureBay();
+      this._sheetDirty = true;
     }
 
     _finishImmediately() {
@@ -531,12 +550,12 @@
       if (this.rafId || this.isDestroyed) return;
       const tick = () => {
         if (this.isDestroyed) return;
-        /* While loading, the bay only needs enough frames to keep its ribbon
-           gliding: draw at ~28 fps and leave the GPU alone the rest of the
-           time. The reveal itself always runs at full refresh rate. */
-        const minGap = this.phase === 'LOADING' ? 34 : 0;
+        /* With a kept buffer the loading frame is a strip and can run at the
+           display's own rate. Without one it is a full-screen fill, so it is
+           paced instead — same as before. */
+        const pace = !this._preserve && this.phase === 'LOADING';
         const now = performance.now();
-        if (!minGap || now - this.lastDraw >= minGap) {
+        if (!pace || now - this.lastDraw >= 34) {
           this.lastDraw = now;
           this._renderFrame();
         }
@@ -544,6 +563,26 @@
         else this.rafId = null;
       };
       this.rafId = requestAnimationFrame(tick);
+    }
+
+    /* Device-pixel box around the loading bay, generous enough for the slot's
+       shadow, bevel and the full-width ignition flash. */
+    _bayScissor() {
+      if (!this.gl || this.bay[2] <= 0) return null;
+      const w = this.canvas.width;
+      const h = this.canvas.height;
+      const cx = (0.5 + this.bay[0]) * w;
+      const cy = (0.5 + this.bay[1]) * h;
+      const halfW = this.bay[2] * h;
+      const halfH = Math.max(this.bay[3] * h, 6);
+      const padX = Math.max(28, halfH * 6);
+      const padY = Math.max(18, halfH * 4);
+      const x0 = Math.max(0, Math.floor(cx - halfW - padX));
+      const x1 = Math.min(w, Math.ceil(cx + halfW + padX));
+      const y0 = Math.max(0, Math.floor(cy - halfH - padY));
+      const y1 = Math.min(h, Math.ceil(cy + halfH + padY));
+      if (x1 <= x0 || y1 <= y0) return null;
+      return [x0, y0, x1 - x0, y1 - y0];
     }
 
     _renderFrame() {
@@ -579,8 +618,6 @@
         }
       }
 
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(this.program);
       gl.uniform2f(this.uniforms.resolution, this.canvas.width, this.canvas.height);
       gl.uniform1f(this.uniforms.time, nowSec);
@@ -588,7 +625,25 @@
       gl.uniform1f(this.uniforms.transition, this.transition);
       gl.uniform4f(this.uniforms.bay, this.bay[0], this.bay[1], this.bay[2], this.bay[3]);
       gl.uniform1f(this.uniforms.seamY, this.seamY);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+      /* While loading, the sheet is static: paint it once, then repaint only
+         the strip the bay lives in. The reveal needs the whole frame. */
+      const scissor = this._preserve && this.phase === 'LOADING' && !this._sheetDirty
+        ? this._bayScissor()
+        : null;
+
+      gl.clearColor(0, 0, 0, 0);
+      if (scissor) {
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        gl.disable(gl.SCISSOR_TEST);
+      } else {
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        this._sheetDirty = false;
+      }
     }
 
     destroy() {

@@ -1,0 +1,307 @@
+/* Customise — one quiet sheet, layered over a slow paper wash.
+
+   This page borrows the atlas tokens and the cut-paper modules and nothing
+   else: a single column of cards, a wash behind it, and the transport deck as
+   the only animated control. */
+
+html, body.sheet {
+  height: auto;
+  min-height: 100%;
+}
+body.sheet {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  background: var(--paper);
+  /* A printed page has a margin; a phone does not. */
+  padding: 0 var(--gutter) env(safe-area-inset-bottom, 0px);
+}
+
+/* The wash: a very slow liquid under the sheet. Non-interactive by
+   construction — no pointer events, no listeners, no pulse on click. */
+.cs__wash {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 900ms var(--ease);
+  /* Kept as a tint rather than a picture: the page must stay readable. */
+  mix-blend-mode: multiply;
+}
+.cs__wash.is-live { opacity: 0.42; }
+.cs__wash canvas { display: block; width: 100%; height: 100%; }
+html[data-motion='calm'] .cs__wash { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .cs__wash { display: none; }
+}
+
+.cs {
+  position: relative;
+  z-index: 1;
+  width: min(760px, 100%);
+  margin: 0 auto;
+  padding-bottom: 64px;
+}
+
+/* ---------------- bar ---------------- */
+
+.cs__bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 56px;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 40px;
+}
+.cs__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px 6px 8px;
+  margin-left: -8px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  text-decoration: none;
+  border-radius: var(--r);
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.cs__back:hover { color: var(--ink); background: var(--paper-3); }
+.cs__brand {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.cs__state {
+  margin: 0 0 0 auto;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  opacity: 0;
+  transition: opacity 220ms var(--ease);
+}
+.cs__state.is-on { opacity: 1; }
+
+/* ---------------- head ---------------- */
+
+.cs__eyebrow {
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.cs__title {
+  margin: 0 0 12px;
+  font-size: clamp(26px, 5vw, 36px);
+  font-weight: 900;
+  letter-spacing: -0.032em;
+  line-height: 1.05;
+  color: var(--ink);
+  max-width: 18ch;
+}
+.cs__lede {
+  margin: 0 0 40px;
+  max-width: 52ch;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+/* ---------------- cards ---------------- */
+
+.cs__card {
+  display: block;
+  padding: 22px 22px 24px;
+  margin-bottom: 14px;
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r);
+  box-shadow: 0 1px 0 var(--rule);
+}
+.cs__card--row {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.cs__cardhead { min-width: 0; flex: 1 1 auto; }
+.cs__h {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+}
+.cs__note {
+  margin: 0;
+  max-width: 46ch;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-3);
+}
+
+/* ---------------- paper swatches ---------------- */
+
+.cs__papers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 18px;
+}
+.cs__paper {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  text-align: left;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--r);
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.cs__paper:hover { border-color: var(--rule-2); }
+.cs__paper[aria-checked='true'] {
+  border-color: var(--ink);
+  background: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.cs__chip {
+  display: block;
+  height: 54px;
+  border-radius: 1px;
+  border: 1px solid rgba(28, 26, 22, 0.14);
+  /* A stack of sheets, not a colour box. */
+  box-shadow: 0 1px 0 rgba(28, 26, 22, 0.12), 0 6px 12px -10px rgba(28, 26, 22, 0.5);
+}
+.cs__papername {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cs__paperhint {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
+/* ---------------- segmented motion ---------------- */
+
+.cs__seg {
+  display: inline-flex;
+  margin-top: 16px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.cs__segbtn {
+  padding: 9px 16px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  background: var(--paper);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.cs__segbtn + .cs__segbtn { border-left: 1px solid var(--rule-2); }
+.cs__segbtn:hover { color: var(--ink); }
+.cs__segbtn[aria-checked='true'] { background: var(--ink); color: var(--paper-2); }
+
+/* ---------------- switch ---------------- */
+
+.cs__switch {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  margin-right: -6px;
+  border-radius: var(--r);
+}
+.cs__switch-track {
+  position: relative;
+  display: block;
+  width: 46px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--paper-4);
+  border: 1px solid var(--rule-2);
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.cs__switch-dot {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--paper-2);
+  box-shadow: 0 1px 2px rgba(28, 26, 22, 0.35);
+  transition: transform 180ms var(--ease), background var(--dur) var(--ease);
+}
+.cs__switch[aria-checked='true'] .cs__switch-track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.cs__switch[aria-checked='true'] .cs__switch-dot { transform: translateX(20px); }
+.cs__switch-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  min-width: 26px;
+  text-align: left;
+}
+
+/* ---------------- deck ---------------- */
+
+.cs__deckwrap { flex: 0 0 auto; }
+.cs__deckwrap .transport__deck {
+  display: block;
+  width: 156px;
+  height: 51px;
+  touch-action: manipulation;
+}
+.cs__deckwrap .transport__deck.is-unavailable { display: none; }
+
+/* ---------------- foot ---------------- */
+
+.cs__foot {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.cs__foot a { color: var(--ink-2); }
+
+/* ---------------- narrow ---------------- */
+
+@media (max-width: 620px) {
+  .cs__bar { margin-bottom: 26px; }
+  .cs__lede { margin-bottom: 26px; }
+  .cs__card { padding: 18px 16px 20px; }
+  .cs__card--row { flex-wrap: wrap; gap: 14px; }
+  .cs__card--row .cs__deckwrap,
+  .cs__card--row .cs__switch { margin-left: auto; }
+  .cs__paperhint { display: none; }
+}
+@media (max-width: 420px) {
+  .cs__papers { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .cs__paper { padding: 8px; }
+  .cs__chip { height: 40px; }
+}
+
+.cs__deckfallback { margin-top: 8px; max-width: 22ch; }
