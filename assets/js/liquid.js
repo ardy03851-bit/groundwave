@@ -142,23 +142,33 @@ export class LiquidLayer {
     this.dpr = dpr;
   }
 
-  /* client coordinates → normalised, y up */
-  _norm(x, y) {
+  /* where a lon/lat currently sits on the canvas, in normalised y-up space.
+     Rings are anchored to the map, so they ride along when the camera moves. */
+  setProjector(fn) {
+    this.project = fn;
+  }
+
+  _at(lon, lat) {
+    if (!this.project) return null;
+    const p = this.project(lon, lat);
+    if (!p) return null;
     const rect = this.canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
-    return { x: (x - rect.left) / rect.width, y: 1 - (y - rect.top) / rect.height };
+    return { x: (p.x - rect.left) / rect.width, y: 1 - (p.y - rect.top) / rect.height };
   }
 
   /* a tuned station lets out a short cluster of rings */
-  pulse(x, y, strength = 1) {
+  pulse(lon, lat, strength = 1) {
     if (!this.gl || this.reduced) return;
-    const n = this._norm(x, y);
+    const n = this._at(lon, lat);
     if (!n) return;
-    if (n.x < -0.05 || n.x > 1.05 || n.y < -0.05 || n.y > 1.05) return;
+    if (n.x < -0.15 || n.x > 1.15 || n.y < -0.15 || n.y > 1.15) return;
 
     const spread = [0, 0.17, 0.34];
     for (let i = 0; i < spread.length; i++) {
       const r = this.rings[this.slot];
+      r.lon = lon;
+      r.lat = lat;
       r.x = n.x;
       r.y = n.y;
       r.t = this.time + spread[i];
@@ -203,6 +213,10 @@ export class LiquidLayer {
     for (let i = 0; i < SLOTS; i++) {
       const r = this.rings[i];
       const live = this.time >= r.t && this.time - r.t < LIFE;
+      if (live && r.lon != null) {
+        const q = this._at(r.lon, r.lat);
+        if (q) { r.x = q.x; r.y = q.y; }
+      }
       data[i * 4] = r.x;
       data[i * 4 + 1] = r.y;
       data[i * 4 + 2] = r.t;

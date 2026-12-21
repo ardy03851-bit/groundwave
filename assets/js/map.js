@@ -8,23 +8,6 @@ const ACCENT = '#b0431d';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
-/** Rough circle polygon around a lng/lat — good enough at city scale. */
-function circlePolygon(lon, lat, km, steps = 72) {
-  const ring = [];
-  const dLat = km / 111.32;
-  const cos = Math.max(0.12, Math.cos((lat * Math.PI) / 180));
-  const dLon = km / (111.32 * cos);
-  for (let i = 0; i <= steps; i++) {
-    const a = (i / steps) * Math.PI * 2;
-    ring.push([lon + Math.cos(a) * dLon, lat + Math.sin(a) * dLat]);
-  }
-  return {
-    type: 'Feature',
-    geometry: { type: 'Polygon', coordinates: [ring] },
-    properties: {}
-  };
-}
-
 export class StationMap {
   constructor({ container, onSelect, onViewChange, onClusterZoom }) {
     this.onSelect = onSelect;
@@ -32,7 +15,6 @@ export class StationMap {
     this.onClusterZoom = onClusterZoom;
     this.selected = null;
     this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.pingRaf = null;
     this.ready = new Promise((resolve) => { this._resolveReady = resolve; });
 
     this.map = new maplibregl.Map({
@@ -136,19 +118,6 @@ export class StationMap {
       paint: { 'text-color': PAPER, 'text-halo-color': 'rgba(0,0,0,0)', 'text-halo-width': 0 }
     });
 
-    // one slowly expanding rule around the station being listened to
-    map.addSource('ping', { type: 'geojson', data: EMPTY });
-    map.addLayer({
-      id: 'ping-line',
-      type: 'line',
-      source: 'ping',
-      paint: {
-        'line-color': ACCENT,
-        'line-width': 1.1,
-        'line-opacity': 0
-      }
-    });
-
     map.addSource('selected', { type: 'geojson', data: EMPTY });
     map.addLayer({
       id: 'selected-halo',
@@ -182,33 +151,6 @@ export class StationMap {
     this.fitWorld(false);
     if (this.onViewChange) this.onViewChange();
     if (this._resolveReady) this._resolveReady();
-  }
-
-  /** Loops one hairline circle outward from the live transmitter. */
-  _ping(station) {
-    if (!station || this.reduced) return;
-    const src = this.map.getSource('ping');
-    if (!src) return;
-    if (this.pingRaf) cancelAnimationFrame(this.pingRaf);
-    const duration = 1600;
-    const start = performance.now();
-    const step = () => {
-      const t = (performance.now() - start) / duration;
-      if (t >= 1) {
-        src.setData(EMPTY);
-        this.map.setPaintProperty('ping-line', 'line-opacity', 0);
-        this.pingRaf = null;
-        return;
-      }
-      const eased = 1 - Math.pow(1 - t, 2);
-      src.setData({
-        type: 'FeatureCollection',
-        features: [circlePolygon(station.lon, station.lat, 4 + eased * 46)]
-      });
-      this.map.setPaintProperty('ping-line', 'line-opacity', (1 - t) * 0.5);
-      this.pingRaf = requestAnimationFrame(step);
-    };
-    this.pingRaf = requestAnimationFrame(step);
   }
 
   _handleClick(e) {

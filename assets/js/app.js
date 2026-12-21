@@ -73,6 +73,7 @@ async function boot() {
   };
 
   liquid = new LiquidLayer($('liquid'));
+  liquid.setProjector((lon, lat) => map.map.project([lon, lat]));
 
   map = new StationMap({
     container: 'map',
@@ -369,8 +370,7 @@ function pulseAtStation(strength = 1) {
   if (!liquid || !map || !map.map || state.selectedId == null) return;
   const s = stations[state.selectedId];
   if (!s) return;
-  const pt = map.map.project([s.lon, s.lat]);
-  liquid.pulse(pt.x, pt.y, strength);
+  liquid.pulse(s.lon, s.lat, strength);
 }
 
 function syncSignalPulse() {
