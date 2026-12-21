@@ -188,7 +188,26 @@ export class StationMap {
 
     this.fitWorld(false);
     if (this.onViewChange) this.onViewChange();
+    /* A chosen paper tint survives the style arriving after the boot. */
+    if (this._paper) this.applyPaper(this._paper);
     if (this._resolveReady) this._resolveReady();
+  }
+
+  /* Paper tint chosen on the customise sheet. Both layers are optional: a
+     stripped style may not carry `water`, and a tile style that failed leaves
+     only the fallback background. */
+  applyPaper({ background, water } = {}) {
+    const map = this.map;
+    if (!map) return;
+    const set = (layer, prop, value) => {
+      if (!value) return;
+      try {
+        if (map.getLayer && map.getLayer(layer)) map.setPaintProperty(layer, prop, value);
+      } catch (err) { /* style still loading, or the layer is gone */ }
+    };
+    set('background', 'background-color', background);
+    set('water', 'fill-color', water);
+    this._paper = { background, water };
   }
 
   _handleClick(e) {

@@ -9,6 +9,9 @@ import { RadioPlayer } from './player.js';
 import { LiquidLayer } from './liquid.js';
 import { AtlasEffects } from './effects.js';
 import { logoTile, installLogoFallback, hydrateLogos } from './logo.js';
+import {
+  readSettings, applySettings, motionIsCalm, paperPaint
+} from './settings.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -70,7 +73,12 @@ const state = {
 let map = null;
 let player = null;
 let liquid = null;
+/* Stored choices (paper, motion, fire) are applied before the first shader is
+   built: a calm page must never start a loop it is about to stop. */
+const settings = applySettings(readSettings());
 const fx = new AtlasEffects();
+fx.reduced = motionIsCalm(settings);
+fx.fireEnabled = settings.fire !== false;
 let paperLoader = null;
 let radioLogo = null;
 let pendingMapData = null;
@@ -85,6 +93,14 @@ const bootStartedAt = performance.now();
 let pulseTimer = null;
 let toastTimer = null;
 let booted = false;
+let introDone = true;
+let bootReady = false;
+
+/* The entry is a once-a-session moment: a glass orb burning out of paper, over
+   the loader, before the atlas itself. Fresh arrivals get it; a reload while
+   browsing gets straight to the map. */
+const INTRO_KEY = 'groundwave.intro';
+const INTRO_MS = 2200;
 
 /* ---------------- boot ---------------- */
 
@@ -104,6 +120,7 @@ async function boot() {
 
   installLogoFallback();
   if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+  startIntro();
 
   const loaderBar = $('loaderBar');
   const loaderStatus = $('loaderStatus');
@@ -220,7 +237,17 @@ async function boot() {
 
     bindUI();
     mountEffects();
+    applyPaperToMap();
     syncMapPadding();
+
+    /* A setting changed in another tab (the customise sheet) lands here. */
+    window.addEventListener('storage', (event) => {
+      if (event.key !== 'groundwave.settings') return;
+      const next = applySettings(readSettings());
+      fx.reduced = motionIsCalm(next);
+      fx.fireEnabled = next.fire !== false;
+      applyPaperToMap();
+    });
 
     const deep = readHash();
     if (deep != null && stations[deep]) {
@@ -234,11 +261,15 @@ async function boot() {
   }
 
   booted = true;
+  bootReady = true;
   setProgress(1, 'On air');
   /* A minimum on-screen time for the loader: fast caches used to flash the
      whole thing past in half a second, which made the paper bay unreadable. */
   const waited = performance.now() - bootStartedAt;
-  setTimeout(beginLoaderExit, Math.max(0, MIN_LOAD_MS - waited));
+  setTimeout(() => {
+    /* The entry cutscene holds the stage; it calls back when it is spent. */
+    if (introDone) beginLoaderExit();
+  }, Math.max(0, MIN_LOAD_MS - waited));
 }
 
 function beginLoaderExit() {
@@ -320,7 +351,46 @@ const LOAD_ERROR_TEXT = {
   generic: 'The atlas could not finish loading. Check the connection, then try again.'
 };
 
+function introSeen() {
+  try { return window.sessionStorage.getItem(INTRO_KEY) === '1'; } catch (err) { return false; }
+}
+
+function markIntroSeen() {
+  try { window.sessionStorage.setItem(INTRO_KEY, '1'); } catch (err) { /* private mode */ }
+}
+
+function startIntro() {
+  if (introSeen() || fx.reduced) return;
+  const host = $('loaderIntro');
+  if (!host) return;
+  introDone = false;
+  const cut = fx.mountIntro(host, {
+    duration: INTRO_MS,
+    onDone: () => {
+      introDone = true;
+      markIntroSeen();
+      if (bootReady) beginLoaderExit();
+    }
+  });
+  if (!cut) {
+    /* No shader, no wait — the loader is the entry. */
+    introDone = true;
+    return;
+  }
+  /* Impatient visitors can cut it short by touching anything. */
+  const skip = () => {
+    window.removeEventListener('pointerdown', skip, true);
+    window.removeEventListener('keydown', skip, true);
+    if (introDone) return;
+    fx.skipIntro();
+  };
+  window.addEventListener('pointerdown', skip, true);
+  window.addEventListener('keydown', skip, true);
+}
+
 function showLoadError(err, kind = 'generic') {
+  fx.destroyIntro();
+  introDone = true;
   const loader = $('loader');
   if (loader) {
     loader.classList.remove('is-completing');
@@ -354,6 +424,12 @@ function showLoadError(err, kind = 'generic') {
     btn.textContent = 'Try again';
     btn.addEventListener('click', () => window.location.reload());
     inner.appendChild(btn);
+  }
+  /* A fire is a better "lost the signal" than a line of small print. */
+  const emberHost = $('loaderEmber');
+  if (emberHost && !emberHost.firstChild) {
+    fx.mountEmber(emberHost);
+    fx.lightEmber();
   }
   console.warn('Load failed', err);
 }
@@ -557,8 +633,14 @@ function renderInfo(body) {
       <div class="info__kbd">
         <div class="info__kbdrow"><span>Focus search</span><kbd>/</kbd></div>
         <div class="info__kbdrow"><span>Play or pause</span><kbd>space</kbd></div>
+        <div class="info__kbdrow"><span>Previous / next</span><kbd>←</kbd><kbd>→</kbd></div>
+        <div class="info__kbdrow"><span>Save this station</span><kbd>s</kbd></div>
         <div class="info__kbdrow"><span>Close panel</span><kbd>esc</kbd></div>
       </div>
+      <a class="info__link" href="customise.html">
+        <span>Customise the atlas</span>
+        <span class="info__link-arrow" aria-hidden="true">→</span>
+      </a>
       <div class="section-label">Credits</div>
       <div class="info__credits">
         <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, vector tiles by <a href="https://openfreemap.org" target="_blank" rel="noopener noreferrer">OpenFreeMap</a>.</p>
@@ -592,10 +674,6 @@ function pulseAtStation(strength = 1, kind = 'select') {
   const s = stations[state.selectedId];
   if (!s) return;
   liquid.pulse(s.lon, s.lat, strength, kind);
-  if (kind === 'select' && fx.flare) {
-    const point = map.map.project([s.lon, s.lat]);
-    if (point) fx.flareAt(point.x, point.y);
-  }
 }
 
 function syncSignalPulse() {
@@ -675,6 +753,8 @@ function updatePlayerUI() {
     el.hidden = true;
     $('app').classList.remove('has-player');
     fx.pauseSignal(true);
+    fx.showDeck(false);
+    fx.setBeaconLive(false);
     syncMapPadding();
     return;
   }
@@ -704,6 +784,11 @@ function updatePlayerUI() {
   }
   $('playBtn').setAttribute('aria-label', status === 'playing' ? 'Pause station' : 'Play station');
 
+  /* One source of truth: the player status drives both shader states. */
+  fx.showDeck(true);
+  fx.setDeckPlaying(status === 'playing');
+  fx.setBeaconLive(status === 'playing');
+
   const saved = state.saved.has(s.id);
   $('playerSave').setAttribute('aria-pressed', String(saved));
   $('playerSave').setAttribute('aria-label', saved ? 'Remove from saved' : 'Save station');
@@ -712,14 +797,44 @@ function updatePlayerUI() {
   syncMapPadding();
 }
 
+/* The transport keys are one cut-paper deck — back, play/pause, forward — that
+   grew out of the three DOM buttons. The buttons stay in the document (and in
+   the tab order) so a keyboard or a screen reader never loses the transport;
+   the deck is what a thumb and a mouse get. Without WebGL the deck bows out and
+   the buttons are simply visible again. */
+function mountTransport() {
+  const deckHost = $('playerDeck');
+  const wrap = deckHost && deckHost.closest('.transport');
+  const playing = !!(player && player.isPlaying);
+  const deck = fx.mountDeck(deckHost, {
+    playing,
+    onToggle: () => togglePlay(),
+    onBack: () => step(-1),
+    onForward: () => step(1)
+  });
+  if (deck) {
+    if (wrap) wrap.classList.add('has-deck');
+  } else if (wrap) {
+    wrap.classList.add('no-deck');
+  }
+  /* The on-air dot: one printed dot with harmonic rings, lit only while the
+     station is actually playing. */
+  const beacon = fx.mountBeacon($('playerDot'));
+  if (!beacon && deckHost) {
+    const dot = $('playerDot');
+    if (dot) dot.classList.add('is-plain');
+  }
+}
+
 /* The player bar is where most of the paper set lives: the connection fire, the
-   save badge, the volume dial and the tape under the station name. They are
-   mounted once, on first use, so a session that never tunes anything pays for
-   none of them. */
+   transport deck, the save badge, the volume dial and the tape under the
+   station name. They are mounted once, on first use, so a session that never
+   tunes anything pays for none of them. */
 function ensurePlayerEffects(station, saved) {
   const el = $('player');
   if (!el) return;
   if (!fx.signal) {
+    mountTransport();
     fx.mountSignal($('playerSignal'), { mode: connectionMode });
     fx.mountSave($('playerSave'), {
       checked: saved,
@@ -751,9 +866,15 @@ let lastStationFxId = '';
 
 /* Everything that is not tied to the player bar: search tuner, map flare and
    the editorial tape under the panel title. */
+/* The map is painted by MapLibre, so the paper tint has to be pushed into the
+   style as paint properties, not inherited from CSS. */
+function applyPaperToMap() {
+  if (!map || typeof map.applyPaper !== 'function') return;
+  map.applyPaper(paperPaint(settings));
+}
+
 function mountEffects() {
   fx.mountTuning($('searchFx'));
-  fx.mountFlare($('flare'));
   fx.mountHighlight('panelTitle', $('panelTitle'), { active: state.panel !== 'closed' });
 }
 
@@ -938,12 +1059,22 @@ function writeHash(id) {
 /* ---------------- events ---------------- */
 
 function bindPaperPresses() {
-  const selector = '.tbtn, .mapbtn, .chip, .row, .result, .detail__play, .detail__save, .detail__back, .iconbtn, .pbtn, .search__clear';
+  /* Deliberately not everything. The zoom buttons, the close cross, the clear
+     cross and the mute toggle are used dozens of times a minute; a paper ring
+     under each of those stops reading as weight and starts reading as noise.
+     What is left is the set of presses that mean something: pick a station, set
+     a filter, shuffle, open a sheet, play. */
+  const selector = '.chip, .row, .result, .detail__play, .detail__save, .detail__back, .pbtn, .tbtn, #btnShuffle';
   const kindFor = (el) => {
-    if (el.classList.contains('pbtn')) return 'transport';
+    if (!el) return null;
     if (el.classList.contains('chip')) return 'chip';
-    if (el.classList.contains('row') || el.classList.contains('result')) return 'row';
-    return 'control';
+    if (el.classList.contains('row') || el.classList.contains('result')) return 'station';
+    if (el.id === 'btnShuffle') return 'shuffle';
+    if (el.dataset && el.dataset.action === 'shuffle') return 'shuffle';
+    if (el.classList.contains('pbtn')) return 'transport';
+    if (el.classList.contains('tbtn')) return 'control';
+    /* panel sheets (play / save / back) get the quiet ripple */
+    return 'sheet';
   };
   /* Press ripples are one shared WebGL canvas that hops into the control that
      was pressed. `pointerdown` gives the ripple the finger position while it is
@@ -953,7 +1084,10 @@ function bindPaperPresses() {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const control = event.target.closest(selector);
     if (!control || control.disabled) return;
-    fx.press(control, event, kindFor(control));
+    if (control.closest('.transport')) return;
+    const kind = kindFor(control);
+    if (!kind) return;
+    fx.press(control, event, kind);
   }, true);
   /* Fallback: the DOM ripple only runs when the WebGL layer could not take the
      press (no WebGL, reduced motion, or a failed context). */
@@ -961,7 +1095,8 @@ function bindPaperPresses() {
     if (event.detail === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (fx.presses) return;
     const control = event.target.closest(selector);
-    if (!control || control.disabled) return;
+    if (!control || control.disabled || !kindFor(control)) return;
+    if (control.closest('.transport')) return;
 
     const rect = control.getBoundingClientRect();
     const diameter = Math.ceil(Math.hypot(rect.width, rect.height) * 1.25);
@@ -1110,6 +1245,17 @@ function bindUI() {
     if (e.key === '/') {
       e.preventDefault();
       $('search').focus();
+    } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      /* Only when nothing focusable owns the arrows (the deck, a list, a tab). */
+      if (e.target instanceof HTMLElement && e.target.closest('button, a, input, [role="button"], .transport')) return;
+      if (!player || !player.station) return;
+      e.preventDefault();
+      step(e.key === 'ArrowRight' ? 1 : -1);
+    } else if (e.key === 's' || e.key === 'S') {
+      if (!player || !player.station) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault();
+      toggleSave(player.station.id);
     } else if (e.code === 'Space') {
       /* let a focused button or link keep the space bar for itself */
       if (e.target instanceof HTMLElement && e.target.closest('button, a, input, [role="button"]')) return;
@@ -1127,6 +1273,8 @@ function bindUI() {
       if (liquid) liquid.resize();
       if (fx.signal && fx.signal.resize) fx.signal.resize();
       if (fx.knob && fx.knob.resize) fx.knob.resize();
+      if (fx.deck && fx.deck.resize) fx.deck.resize();
+      if (fx.beacon && fx.beacon.resize) fx.beacon.resize();
     }, 180);
   });
   window.addEventListener('orientationchange', () => {
