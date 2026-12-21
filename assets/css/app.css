@@ -1181,3 +1181,102 @@ a:hover { text-decoration-color: var(--ink); }
 @media (max-height: 560px) and (orientation: landscape) {
   .panel { top: 64px; }
 }
+
+/* Loader composition: radio/fire emblem above the real-progress paper shader. */
+.loader {
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--paper);
+  background-image: none;
+}
+.loader.is-revealing { background: transparent; }
+.loader__inner {
+  position: relative;
+  z-index: 2;
+  width: min(280px, calc(100vw - 48px));
+}
+.loader__brand {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  margin: 0 auto 14px;
+  transform-origin: 50% 54%;
+}
+.loader__brand canvas,
+.loader__logo-fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.loader__logo-fallback { overflow: visible; transition: opacity 120ms linear; }
+.loader__brand.has-webgl-logo .loader__logo-fallback { opacity: 0; }
+.radio-antenna { stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; }
+.radio-bead { fill: var(--accent); }
+.radio-body { fill: var(--ink); }
+.radio-speaker { fill: var(--paper-2); }
+.radio-fire--outer { fill: var(--accent); transform-origin: 50% 60%; animation: fireShape 1.15s ease-in-out infinite alternate; }
+.radio-fire--inner { fill: var(--paper-2); transform-origin: 50% 67%; animation: fireShape 820ms ease-in-out infinite alternate-reverse; }
+.radio-track { fill: var(--paper-3); }
+.radio-knob { fill: var(--paper-4); }
+.radio-knob-dot { fill: var(--ink); }
+@keyframes fireShape { to { transform: translateY(-1.5px) scaleX(0.92); } }
+.loader__name { margin: 0 0 1px; font-size: 22px; letter-spacing: -0.04em; }
+.loader__strap { margin: 0 0 25px; }
+.loader__meter {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.loader__status { margin: 0; text-align: left; }
+.loader__percent {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.loader__bar {
+  height: 2px;
+  background: var(--rule-2);
+}
+.loader__bar span {
+  background: var(--accent);
+  transition: width 180ms linear;
+}
+.loader__foot { margin-top: 12px; }
+.loader.is-error .loader__percent,
+.loader.is-error .loader__status { color: var(--accent); }
+.loader.is-completing { background: transparent; }
+.loader.is-completing .loader__brand { animation: radioLogoDepart 260ms cubic-bezier(0.2, 0.76, 0.24, 1) both; }
+.loader.is-completing .loader__bar span { animation: progressFinish 260ms ease-out both; }
+@keyframes progressFinish {
+  0% { transform: scaleY(1); }
+  52% { transform: scaleY(2.6); }
+  100% { transform: scaleY(1); }
+}
+.loader.is-completing .loader__name,
+.loader.is-completing .loader__strap,
+.loader.is-completing .loader__meter,
+.loader.is-completing .loader__bar,
+.loader.is-completing .loader__foot {
+  animation: loaderCopyDepart 210ms ease-in both;
+}
+.loader.is-done { background: transparent; visibility: hidden; transition: opacity 180ms ease, visibility 0s linear 180ms; }
+@keyframes radioLogoDepart {
+  to { opacity: 0; transform: rotate(34deg) scale(0.62) translateY(-8px); }
+}
+@keyframes loaderCopyDepart {
+  to { opacity: 0; transform: translateY(-5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .radio-fire--outer, .radio-fire--inner { animation: none !important; }
+  .loader.is-completing .loader__brand,
+  .loader.is-completing .loader__name,
+  .loader.is-completing .loader__strap,
+  .loader.is-completing .loader__meter,
+  .loader.is-completing .loader__bar,
+  .loader.is-completing .loader__foot { animation-duration: 1ms !important; }
+}

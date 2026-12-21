@@ -110,11 +110,26 @@
 
   <div class="loader" id="loader" role="status" aria-live="polite">
     <div class="loader__inner">
-      <div class="loader__seal" aria-hidden="true"><span></span><i></i></div>
+      <div class="loader__brand" id="loaderBrand" aria-hidden="true">
+        <svg class="loader__logo-fallback" viewBox="0 0 100 100" aria-hidden="true">
+          <path class="radio-antenna" d="M34 31 52 19" />
+          <circle class="radio-bead" cx="54" cy="18" r="3.5" />
+          <rect class="radio-body" x="23" y="34" width="56" height="39" rx="9" />
+          <circle class="radio-speaker" cx="42" cy="53" r="13" />
+          <path class="radio-fire radio-fire--outer" d="M42 63c-7-8 3-10 1-20 9 7 10 13 6 20 6-3 5-8 4-10 9 10 1 17-7 17-7 0-12-5-4-7Z" />
+          <path class="radio-fire radio-fire--inner" d="M43 66c-3-5 3-7 3-12 5 5 5 9 2 12 3 0 3-2 3-3 3 5 0 8-4 8s-7-3-4-5Z" />
+          <rect class="radio-track" x="60" y="44" width="12" height="4" rx="2" />
+          <circle class="radio-knob" cx="67" cy="60" r="7" />
+          <circle class="radio-knob-dot" cx="67" cy="57" r="1.5" />
+        </svg>
+      </div>
       <p class="loader__name">Groundwave</p>
       <p class="loader__strap">A live radio atlas</p>
-      <p class="loader__status" id="loaderStatus">Surveying the planet</p>
-      <div class="loader__bar"><span id="loaderBar"></span></div>
+      <div class="loader__meter">
+        <p class="loader__status" id="loaderStatus">Surveying the planet</p>
+        <span class="loader__percent" id="loaderPercent">0%</span>
+      </div>
+      <div class="loader__bar" id="loaderProgress" role="progressbar" aria-label="Loading Groundwave" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="loaderBar"></span></div>
       <span class="loader__foot">WORLDWIDE · LIVE TRANSMISSIONS</span>
     </div>
   </div>
@@ -123,6 +138,8 @@
 
 <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.js"></script>
+<script src="assets/js/paper-loader-transition.js"></script>
+<script src="assets/js/paper-radio-fire-logo.js"></script>
 <script type="module" src="assets/js/app.js"></script>
 </body>
 </html>

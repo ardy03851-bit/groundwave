@@ -51,6 +51,11 @@ Three layers of GPU rendering:
 All three respect `prefers-reduced-motion`, and none of them respond to a finger dragged
 across the map.
 
+At startup, a small radio-and-fire mark and a layered paper curtain frame the loader.
+The curtain is fed the real station-index progress (rather than a timer), then opens once
+map data and controls are ready. Both temporary WebGL canvases are released after the
+reveal; a paper progress bar and static SVG mark remain as graceful fallbacks.
+
 ## Station logos
 
 `assets/js/logo.js` resolves a mark for every station through a chain: the broadcaster's
