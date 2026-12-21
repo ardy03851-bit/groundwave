@@ -161,8 +161,8 @@ function mountWash() {
   /* A wash is atmosphere, not content: if it is not running on the GPU it is
      not worth the frames, so the page stays flat instead. */
   if (!state.wash) return;
-  const mode = typeof state.wash.getRendererMode === 'function' ? state.wash.getRendererMode() : 'none';
-  if (mode !== 'WebGL') {
+  const mode = typeof state.wash.getRendererMode === 'function' ? String(state.wash.getRendererMode()) : 'none';
+  if (mode.indexOf('webgl') !== 0) {
     if (typeof state.wash.destroy === 'function') state.wash.destroy();
     state.wash = null;
     return;

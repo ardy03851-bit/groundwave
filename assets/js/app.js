@@ -833,7 +833,12 @@ function mountTransport() {
 function ensurePlayerEffects(station, saved) {
   const el = $('player');
   if (!el) return;
-  if (!fx.signal) {
+  /* Mounted once, and mounted is a fact about this function — not about
+     whether a shader survived. Keying this off `fx.signal` meant a player
+     without a flame (no WebGL, or the stored fire setting) rebuilt the badge
+     and the dial on every render. */
+  if (!playerFxMounted) {
+    playerFxMounted = true;
     mountTransport();
     fx.mountSignal($('playerSignal'), { mode: connectionMode });
     fx.mountSave($('playerSave'), {
@@ -851,7 +856,7 @@ function ensurePlayerEffects(station, saved) {
     lastStationFxId = String(station.id);
   } else {
     fx.setSignal(connectionMode);
-    if (typeof fx.signal.resize === 'function') fx.signal.resize();
+    if (fx.signal && typeof fx.signal.resize === 'function') fx.signal.resize();
     fx.setSaved(saved);
     if (lastStationFxId !== String(station.id)) {
       lastStationFxId = String(station.id);
@@ -863,6 +868,7 @@ function ensurePlayerEffects(station, saved) {
 
 let connectionMode = 'fair';
 let lastStationFxId = '';
+let playerFxMounted = false;
 
 /* Everything that is not tied to the player bar: search tuner, map flare and
    the editorial tape under the panel title. */
