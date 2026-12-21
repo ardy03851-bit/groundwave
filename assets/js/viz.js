@@ -1,5 +1,5 @@
-/* WebGL signal trace for the player card.
-   A glowing oscilloscope ribbon drawn with a fragment shader. */
+/* Signal trace: a thin ink waveform drawn with a fragment shader.
+   Deliberately quiet — a pen line on paper, not a neon ribbon. */
 
 const VERT = `
 attribute vec2 a_pos;
@@ -18,30 +18,29 @@ uniform float u_active;
 uniform vec3 u_color;
 
 float wave(float x, float t, float lvl) {
-  return sin(x * 7.0 + t * 1.6) * 0.10 * lvl
-       + sin(x * 17.0 - t * 2.3) * 0.055 * lvl
-       + sin(x * 39.0 + t * 3.1) * 0.022 * lvl
-       + sin(x * 2.3 + t * 0.55) * 0.055 * lvl;
+  return sin(x * 6.2 + t * 1.15) * 0.085 * lvl
+       + sin(x * 15.0 - t * 1.7) * 0.045 * lvl
+       + sin(x * 33.0 + t * 2.2) * 0.014 * lvl;
 }
 
 void main() {
   float x = v_uv.x;
   float y = v_uv.y;
-  float lvl = mix(u_active, 1.0, u_level * 0.85);
+  float lvl = mix(0.10, 1.0, u_level);
   float w = 0.5 + wave(x, u_time, lvl);
 
   float d = abs(y - w);
-  float core = smoothstep(0.035, 0.0, d);
-  float halo = smoothstep(0.34, 0.0, d) * 0.16;
+  float line = 1.0 - smoothstep(0.006, 0.030, d);
 
-  float grid = smoothstep(0.5, 0.0, abs(fract(x * 34.0) - 0.5)) * 0.035;
-  float baseline = smoothstep(0.0035, 0.0, abs(y - 0.5)) * 0.05;
+  float baseline = (1.0 - smoothstep(0.002, 0.010, abs(y - 0.5))) * 0.28;
 
-  float a = core * 0.95 + halo + grid + baseline;
-  a *= smoothstep(0.0, 0.10, x) * smoothstep(1.0, 0.90, x);
-  a *= 0.55 + 0.45 * u_active;
+  float a = line * (0.35 + 0.55 * u_active);
+  a = max(a, baseline * 0.5);
 
-  if (a < 0.003) discard;
+  // taper the ends so the trace does not touch the card edges
+  a *= smoothstep(0.0, 0.06, x) * smoothstep(1.0, 0.94, x);
+
+  if (a < 0.004) discard;
   gl_FragColor = vec4(u_color, a);
 }`;
 
@@ -66,7 +65,7 @@ export class SignalViz {
     this.time = 0;
     this.raf = null;
     this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true });
+    this.gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false });
     if (!this.gl) return;
     const gl = this.gl;
     const vs = compile(gl, gl.VERTEX_SHADER, VERT);
@@ -96,7 +95,7 @@ export class SignalViz {
     gl.enableVertexAttribArray(pos);
     gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0, 0, 0, 0);
     this.resize();
     this.draw();
@@ -153,7 +152,7 @@ export class SignalViz {
     gl.uniform1f(this.loc.time, this.time);
     gl.uniform1f(this.loc.level, this.level);
     gl.uniform1f(this.loc.active, this.active ? 1 : 0.18);
-    gl.uniform3f(this.loc.color, 0.93, 0.68, 0.34);
+    gl.uniform3f(this.loc.color, 0.118, 0.110, 0.094);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
 

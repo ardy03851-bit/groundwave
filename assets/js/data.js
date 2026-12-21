@@ -78,6 +78,8 @@ export async function loadData(onProgress = () => {}) {
       votes: r[6],
       tags,
       genre,
+      logo: r[9] || '',
+      site: r[10] || '',
       search: normaliseName(name + ' ' + country + ' ' + genre + ' ' + tags.join(' '))
     };
     stations.push(st);

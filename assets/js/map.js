@@ -1,60 +1,28 @@
-/* Map: MapLibre GL + custom WebGL aura for the live station. */
+/* Map: MapLibre GL with a printed-atlas treatment for the station network. */
 
 import { GENRES } from './data.js';
 
-const AMBER = '#e8a54a';
-const AMBER_RGB = [0.91, 0.647, 0.29];
+const INK = '#1e1c18';
+const PAPER = '#f3efe4';
+const ACCENT = '#b0431d';
 
-const AURA_VERT = `
-attribute vec2 a_pos;
-varying vec2 v_uv;
-void main() {
-  v_uv = a_pos * 0.5 + 0.5;
-  gl_Position = vec4(a_pos, 0.0, 1.0);
-}`;
+const EMPTY = { type: 'FeatureCollection', features: [] };
 
-const AURA_FRAG = `
-precision mediump float;
-varying vec2 v_uv;
-uniform float u_time;
-uniform float u_intensity;
-uniform vec3 u_color;
-
-void main() {
-  vec2 p = v_uv * 2.0 - 1.0;
-  float d = length(p);
-  float a = 0.0;
-
-  // tight core glow
-  float core = 1.0 - smoothstep(0.0, 0.18, d);
-  a += core * core * 0.10;
-
-  // breathing rings
-  for (int i = 0; i < 3; i++) {
-    float fi = float(i);
-    float ph = fract(u_time * 0.24 + fi * 0.3333);
-    float r = 0.10 + ph * 0.44;
-    float w = 0.006 + ph * 0.018;
-    float ring = 1.0 - smoothstep(0.0, w, abs(d - r));
-    a += ring * (1.0 - ph) * 0.30;
+/** Rough circle polygon around a lng/lat — good enough at city scale. */
+function circlePolygon(lon, lat, km, steps = 72) {
+  const ring = [];
+  const dLat = km / 111.32;
+  const cos = Math.max(0.12, Math.cos((lat * Math.PI) / 180));
+  const dLon = km / (111.32 * cos);
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    ring.push([lon + Math.cos(a) * dLon, lat + Math.sin(a) * dLat]);
   }
-
-  a *= u_intensity;
-  a *= 1.0 - smoothstep(0.60, 0.96, d);
-  if (a < 0.004) discard;
-  gl_FragColor = vec4(u_color, a);
-}`;
-
-function compileShader(gl, type, src) {
-  const sh = gl.createShader(type);
-  gl.shaderSource(sh, src);
-  gl.compileShader(sh);
-  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-    console.warn('Aura shader failed', gl.getShaderInfoLog(sh));
-    gl.deleteShader(sh);
-    return null;
-  }
-  return sh;
+  return {
+    type: 'Feature',
+    geometry: { type: 'Polygon', coordinates: [ring] },
+    properties: {}
+  };
 }
 
 export class StationMap {
@@ -63,9 +31,8 @@ export class StationMap {
     this.onViewChange = onViewChange;
     this.onClusterZoom = onClusterZoom;
     this.selected = null;
-    this.aura = { lngLat: null, playing: false, intensity: 0 };
     this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.rafId = null;
+    this.pingRaf = null;
     this.ready = new Promise((resolve) => { this._resolveReady = resolve; });
 
     this.map = new maplibregl.Map({
@@ -82,7 +49,9 @@ export class StationMap {
       attributionControl: false,
       renderWorldCopies: true,
       fadeDuration: 180,
-      logoPosition: 'bottom-left'
+      logoPosition: 'bottom-left',
+      // keep the drawing buffer so overlays never expose a blank canvas
+      preserveDrawingBuffer: true
     });
     this.map.touchZoomRotate.disableRotation();
     this.map.keyboard.disableRotation();
@@ -103,39 +72,27 @@ export class StationMap {
 
     map.addSource('stations', {
       type: 'geojson',
-      data: { type: 'FeatureCollection', features: [] },
+      data: EMPTY,
       cluster: true,
-      clusterRadius: 42,
+      clusterRadius: 40,
       clusterMaxZoom: 12,
       clusterProperties: Object.fromEntries(
         GENRES.map((g) => ['g_' + g.id, ['+', ['case', ['==', ['get', 'g'], g.id], 1, 0]]])
       )
     });
 
-    map.addLayer({
-      id: 'stations-glow',
-      type: 'circle',
-      source: 'stations',
-      filter: ['!', ['has', 'point_count']],
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 9, 6, 13, 12, 20],
-        'circle-color': AMBER,
-        'circle-blur': 1,
-        'circle-opacity': 0.22
-      }
-    });
-
+    // individual transmitters: small ink dots with a paper halo
     map.addLayer({
       id: 'stations-dot',
       type: 'circle',
       source: 'stations',
       filter: ['!', ['has', 'point_count']],
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 1.4, 5, 2.2, 9, 3.6, 13, 5.5],
-        'circle-color': '#f4bba0',
-        'circle-opacity': 0.9,
-        'circle-stroke-width': 0.6,
-        'circle-stroke-color': 'rgba(6,13,16,0.85)'
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 1.7, 6, 2.4, 10, 3.4, 13, 4.6],
+        'circle-color': INK,
+        'circle-opacity': 0.82,
+        'circle-stroke-width': 1,
+        'circle-stroke-color': 'rgba(243,239,228,0.85)'
       }
     });
 
@@ -145,35 +102,23 @@ export class StationMap {
       source: 'stations',
       filter: ['!', ['has', 'point_count']],
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 11, 6, 12, 10, 14, 13, 16],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 10, 6, 12, 10, 14, 13, 16],
         'circle-color': '#000',
         'circle-opacity': 0.01
       }
     });
 
-    map.addLayer({
-      id: 'clusters-glow',
-      type: 'circle',
-      source: 'stations',
-      filter: ['has', 'point_count'],
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 1, 18, 60, 26, 400, 34, 2000, 44],
-        'circle-color': AMBER,
-        'circle-blur': 1,
-        'circle-opacity': 0.18
-      }
-    });
-
+    // clusters: solid ink discs with a paper rule, numerals in paper
     map.addLayer({
       id: 'clusters-circle',
       type: 'circle',
       source: 'stations',
       filter: ['has', 'point_count'],
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 1, 13, 60, 17, 400, 22, 2000, 27],
-        'circle-color': 'rgba(232,165,74,0.10)',
-        'circle-stroke-color': 'rgba(232,165,74,0.55)',
-        'circle-stroke-width': 1
+        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 1, 12, 60, 16, 400, 21, 2000, 26],
+        'circle-color': 'rgba(30,28,24,0.92)',
+        'circle-stroke-color': PAPER,
+        'circle-stroke-width': 1.6
       }
     });
 
@@ -185,21 +130,34 @@ export class StationMap {
       layout: {
         'text-field': ['get', 'point_count_abbreviated'],
         'text-font': ['Noto Sans Regular'],
-        'text-size': ['interpolate', ['linear'], ['get', 'point_count'], 1, 10, 400, 11, 2000, 12],
+        'text-size': ['interpolate', ['linear'], ['get', 'point_count'], 1, 9.5, 400, 10.5, 2000, 11.5],
         'text-allow-overlap': true
       },
-      paint: { 'text-color': '#f0c185', 'text-halo-color': 'rgba(0,0,0,0)', 'text-halo-width': 0 }
+      paint: { 'text-color': PAPER, 'text-halo-color': 'rgba(0,0,0,0)', 'text-halo-width': 0 }
     });
 
-    map.addSource('selected', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    // one slowly expanding rule around the station being listened to
+    map.addSource('ping', { type: 'geojson', data: EMPTY });
     map.addLayer({
-      id: 'selected-ring',
+      id: 'ping-line',
+      type: 'line',
+      source: 'ping',
+      paint: {
+        'line-color': ACCENT,
+        'line-width': 1.1,
+        'line-opacity': 0
+      }
+    });
+
+    map.addSource('selected', { type: 'geojson', data: EMPTY });
+    map.addLayer({
+      id: 'selected-halo',
       type: 'circle',
       source: 'selected',
       paint: {
-        'circle-radius': 13,
-        'circle-color': 'rgba(232,165,74,0)',
-        'circle-stroke-color': 'rgba(246,198,132,0.9)',
+        'circle-radius': 7,
+        'circle-color': 'rgba(243,239,228,0.0)',
+        'circle-stroke-color': 'rgba(243,239,228,0.9)',
         'circle-stroke-width': 1.2
       }
     });
@@ -207,10 +165,13 @@ export class StationMap {
       id: 'selected-core',
       type: 'circle',
       source: 'selected',
-      paint: { 'circle-radius': 4.5, 'circle-color': '#f8cf9a', 'circle-stroke-color': 'rgba(6,13,16,0.9)', 'circle-stroke-width': 1 }
+      paint: {
+        'circle-radius': 4.4,
+        'circle-color': ACCENT,
+        'circle-stroke-color': PAPER,
+        'circle-stroke-width': 2
+      }
     });
-
-    this._addAura();
 
     map.on('click', (e) => this._handleClick(e));
     map.on('mousemove', (e) => this._handleHover(e));
@@ -223,88 +184,31 @@ export class StationMap {
     if (this._resolveReady) this._resolveReady();
   }
 
-  _addAura() {
-    const layer = {
-      id: 'station-aura',
-      type: 'custom',
-      onAdd: (map, gl) => {
-        const vs = compileShader(gl, gl.VERTEX_SHADER, AURA_VERT);
-        const fs = compileShader(gl, gl.FRAGMENT_SHADER, AURA_FRAG);
-        if (!vs || !fs) return;
-        const program = gl.createProgram();
-        gl.attachShader(program, vs);
-        gl.attachShader(program, fs);
-        gl.linkProgram(program);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-          console.warn('Aura program failed', gl.getProgramInfoLog(program));
-          return;
-        }
-        layer.program = program;
-        layer.loc = {
-          time: gl.getUniformLocation(program, 'u_time'),
-          intensity: gl.getUniformLocation(program, 'u_intensity'),
-          color: gl.getUniformLocation(program, 'u_color')
-        };
-        layer.buffer = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(12), gl.DYNAMIC_DRAW);
-        layer.attr = gl.getAttribLocation(program, 'a_pos');
-      },
-      render: (gl) => {
-        const map = this.map;
-        const state = this.aura;
-        if (!layer.program || !state.lngLat || state.intensity <= 0.01) return;
-        const canvas = map.getCanvas();
-        const w = gl.drawingBufferWidth;
-        const h = gl.drawingBufferHeight;
-        const dpr = w / Math.max(1, canvas.clientWidth);
-        const pt = map.project(state.lngLat);
-        const x = pt.x * dpr;
-        const y = pt.y * dpr;
-        const R = 210 * dpr;
-
-        const cx = (2 * x) / w - 1;
-        const cy = 1 - (2 * y) / h;
-        const dx = (2 * R) / w;
-        const dy = (2 * R) / h;
-
-        const verts = new Float32Array([
-          cx - dx, cy - dy, cx + dx, cy - dy, cx - dx, cy + dy,
-          cx - dx, cy + dy, cx + dx, cy - dy, cx + dx, cy + dy
-        ]);
-
-        gl.useProgram(layer.program);
-        gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, verts);
-        gl.enableVertexAttribArray(layer.attr);
-        gl.vertexAttribPointer(layer.attr, 2, gl.FLOAT, false, 0, 0);
-        gl.uniform1f(layer.loc.time, performance.now() / 1000);
-        gl.uniform1f(layer.loc.intensity, state.intensity);
-        gl.uniform3f(layer.loc.color, AMBER_RGB[0], AMBER_RGB[1], AMBER_RGB[2]);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  /** Loops one hairline circle outward from the live transmitter. */
+  _ping(station) {
+    if (!station || this.reduced) return;
+    const src = this.map.getSource('ping');
+    if (!src) return;
+    if (this.pingRaf) cancelAnimationFrame(this.pingRaf);
+    const duration = 1600;
+    const start = performance.now();
+    const step = () => {
+      const t = (performance.now() - start) / duration;
+      if (t >= 1) {
+        src.setData(EMPTY);
+        this.map.setPaintProperty('ping-line', 'line-opacity', 0);
+        this.pingRaf = null;
+        return;
       }
+      const eased = 1 - Math.pow(1 - t, 2);
+      src.setData({
+        type: 'FeatureCollection',
+        features: [circlePolygon(station.lon, station.lat, 4 + eased * 46)]
+      });
+      this.map.setPaintProperty('ping-line', 'line-opacity', (1 - t) * 0.5);
+      this.pingRaf = requestAnimationFrame(step);
     };
-
-    const beforeId = this.map.getLayer('water_name') ? 'water_name' : undefined;
-    this.map.addLayer(layer, beforeId);
-    this.auraLayer = layer;
-  }
-
-  _pulse() {
-    if (this.reduced) {
-      this.map.triggerRepaint();
-      return;
-    }
-    if (this.rafId) return;
-    const loop = () => {
-      this.map.triggerRepaint();
-      if (this.aura.lngLat && this.aura.intensity > 0.01) this.rafId = requestAnimationFrame(loop);
-      else this.rafId = null;
-    };
-    this.rafId = requestAnimationFrame(loop);
+    this.pingRaf = requestAnimationFrame(step);
   }
 
   _handleClick(e) {
@@ -366,18 +270,11 @@ export class StationMap {
       ? ['has', 'point_count']
       : ['all', ['has', 'point_count'], ['>', ['get', 'g_' + genre], 0]];
 
-    for (const id of ['stations-glow', 'stations-dot', 'stations-hit']) {
-      map.setFilter(id, dotFilter);
-    }
-    for (const id of ['clusters-glow', 'clusters-circle', 'clusters-label']) {
-      map.setFilter(id, clusterFilter);
-    }
+    for (const id of ['stations-dot', 'stations-hit']) map.setFilter(id, dotFilter);
+    for (const id of ['clusters-circle', 'clusters-label']) map.setFilter(id, clusterFilter);
 
-    map.setPaintProperty('clusters-glow', 'circle-radius', [
-      'interpolate', ['linear'], countExpr, 1, 16, 60, 24, 400, 32, 2000, 44
-    ]);
     map.setPaintProperty('clusters-circle', 'circle-radius', [
-      'interpolate', ['linear'], countExpr, 1, 13, 60, 17, 400, 22, 2000, 27
+      'interpolate', ['linear'], countExpr, 1, 12, 60, 16, 400, 21, 2000, 26
     ]);
     map.setLayoutProperty(
       'clusters-label',
@@ -385,7 +282,7 @@ export class StationMap {
       isAll ? ['get', 'point_count_abbreviated'] : ['to-string', ['get', 'g_' + genre]]
     );
     map.setLayoutProperty('clusters-label', 'text-size', [
-      'interpolate', ['linear'], countExpr, 1, 10, 400, 11, 2000, 12
+      'interpolate', ['linear'], countExpr, 1, 9.5, 400, 10.5, 2000, 11.5
     ]);
   }
 
@@ -399,22 +296,11 @@ export class StationMap {
         ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [station.lon, station.lat] }, properties: {} }]
         : []
     });
-    if (station) {
-      this.aura.lngLat = [station.lon, station.lat];
-      this.aura.intensity = 1;
-      this._pulse();
-    } else {
-      this.aura.lngLat = null;
-      this.aura.intensity = 0;
-    }
+    if (station) this._ping(station);
   }
 
   setPlaying(playing) {
-    this.aura.playing = playing;
-    if (this.aura.lngLat) {
-      this.aura.intensity = playing ? 1 : 0.42;
-      this._pulse();
-    }
+    this.playing = playing;
   }
 
   flyToStation(station, opts = {}) {

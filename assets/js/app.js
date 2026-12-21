@@ -7,6 +7,7 @@ import {
 import { StationMap } from './map.js';
 import { RadioPlayer } from './player.js';
 import { SignalViz } from './viz.js';
+import { logoTile, installLogoFallback } from './logo.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -28,13 +29,6 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
 const fmt = (n) => Number(n).toLocaleString('en-US');
 
 const STATUS_TEXT = { idle: 'Idle', loading: 'Connecting', playing: 'Live', paused: 'Paused', error: 'Signal lost' };
-
-function initials(name) {
-  const words = String(name).replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return '··';
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (words[0][0] + words[1][0]).toUpperCase();
-}
 
 function debounce(fn, ms) {
   let t = null;
@@ -65,6 +59,7 @@ let booted = false;
 /* ---------------- boot ---------------- */
 
 async function boot() {
+  installLogoFallback();
   if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
 
   const loaderBar = $('loaderBar');
@@ -101,8 +96,6 @@ async function boot() {
   map.setData(toGeoJSON());
   map.setGenre('all');
 
-  $('statStations').textContent = fmt(stations.length);
-  $('statCountries').textContent = fmt(countryCount());
   buildChips();
   updateSavedCount();
 
@@ -186,9 +179,24 @@ function renderPanel() {
   if (state.panel === 'info') return renderInfo(body);
 }
 
-function setPanelHead(eyebrow, title) {
+function setPanelHead(eyebrow, title, station) {
   $('panelEyebrow').textContent = eyebrow;
   $('panelTitle').textContent = title;
+  const head = document.querySelector('.panel__head');
+  let mark = head.querySelector('.panel__mark');
+  if (station) {
+    if (!mark) {
+      mark = document.createElement('div');
+      mark.className = 'panel__mark';
+      head.insertBefore(mark, head.firstChild);
+    }
+    if (mark.dataset.logoHost !== String(station.id)) {
+      mark.innerHTML = logoTile(station, 'logo--head');
+      mark.dataset.logoHost = String(station.id);
+    }
+  } else if (mark) {
+    mark.remove();
+  }
 }
 
 function rowHtml(s) {
@@ -197,7 +205,7 @@ function rowHtml(s) {
   if (s.bitrate) bits.push(s.bitrate + 'k');
   return `
     <button class="row" type="button" data-station="${s.id}" aria-current="${playing}">
-      <span class="row__badge">${esc(initials(s.name))}</span>
+      ${logoTile(s, 'logo--row')}
       <span class="row__text">
         <span class="row__name">${esc(s.name)}</span>
         <span class="row__meta">${bits.join(' · ')}</span>
@@ -236,7 +244,7 @@ function renderDetail(body) {
   const nearby = nearestStations(s, 4);
   const host = s.url.replace(/^https?:\/\//, '').split('/')[0];
 
-  setPanelHead('Station', s.name);
+  setPanelHead('Station', s.name, s);
 
   body.innerHTML = `
     <div class="detail">
@@ -380,21 +388,28 @@ function updatePlayerUI() {
   const el = $('player');
   if (!player || !player.station) {
     el.hidden = true;
+    $('app').classList.remove('has-player');
     syncMapPadding();
     return;
   }
   const s = player.station;
   const status = player.status;
   el.hidden = false;
+  $('app').classList.add('has-player');
   el.classList.toggle('is-playing', status === 'playing');
   el.classList.toggle('is-loading', status === 'loading');
   el.classList.toggle('is-error', status === 'error');
 
   $('playerStatus').textContent = STATUS_TEXT[status] || 'Idle';
   $('playerName').textContent = s.name;
-  $('playerSub').textContent = s.country + ' · ' + genreLabel(s.genre);
-  const badge = $('playerBadge').querySelector('span');
-  if (badge) badge.textContent = initials(s.name);
+  $('playerSub').textContent = s.country || 'Unknown';
+  const genreEl = $('playerGenre');
+  if (genreEl) genreEl.textContent = genreLabel(s.genre) || '';
+  const badge = $('playerBadge');
+  if (badge && badge.dataset.logoHost !== String(s.id)) {
+    badge.outerHTML = logoTile(s, 'logo--player')
+      .replace('class="logo logo--player"', 'id="playerBadge" class="logo logo--player"');
+  }
   $('playBtn').setAttribute('aria-label', status === 'playing' ? 'Pause station' : 'Play station');
 
   const saved = state.saved.has(s.id);
@@ -436,17 +451,17 @@ function runSearch() {
   const results = $('searchResults');
   $('searchClear').hidden = !q;
   if (q.length < 2) { closeSearch(); return; }
-  const found = searchStations(q, 14);
+  const found = searchStations(q, 8);
   state.searchResults = found;
   state.searchIndex = -1;
   if (!found.length) {
-    results.innerHTML = `<div class="empty" style="padding:var(--space-5)">
+    results.innerHTML = `<div class="empty">
       <p class="empty__title">Nothing on that frequency</p>
       <p class="empty__text">Try a country, a city, or a genre like jazz.</p></div>`;
   } else {
     results.innerHTML = found.map((s, i) => `
       <button class="result" type="button" role="option" aria-selected="false" data-result="${i}" data-station="${s.id}">
-        <span class="row__badge">${esc(initials(s.name))}</span>
+        ${logoTile(s, 'logo--row')}
         <span class="row__text">
           <span class="row__name">${esc(s.name)}</span>
           <span class="row__meta">${esc(s.country)} · ${esc(genreLabel(s.genre))}</span>
@@ -544,12 +559,12 @@ function toast(message) {
 let lastPadding = '';
 function syncMapPadding() {
   if (!map || !map.map) return;
-  const wide = window.innerWidth > 900;
+  const wide = window.innerWidth > 700;
   const panelOpen = state.panel !== 'closed';
-  const playerVisible = player && player.station;
-  const right = panelOpen && wide ? 388 : 0;
-  const bottom = window.innerWidth <= 700 ? (playerVisible ? 190 : 90) : (playerVisible ? 150 : 90);
-  const top = 70;
+  const playerVisible = !!(player && player.station);
+  const right = panelOpen && wide ? 368 : 0;
+  const bottom = playerVisible ? 88 : 24;
+  const top = 72;
   const key = [top, right, bottom, 0].join(',');
   if (key === lastPadding) return;
   lastPadding = key;
