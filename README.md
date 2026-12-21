@@ -76,11 +76,11 @@ python3 -m http.server 8080
 
 Vanilla ES modules. No framework, no bundler, no build.
 
-- [MapLibre GL JS](https://maplibre.org/) for the map
+- [MapLibre GL JS](https://maplibre.org/) and [Lucide](https://lucide.dev/) are served locally from `assets/vendor` so a CDN delay cannot block startup
 - [OpenFreeMap](https://openfreemap.org/) for vector tiles and fonts
 - [radio-browser.info](https://www.radio-browser.info/) for the station directory
-- [Satoshi](https://www.fontshare.com/fonts/satoshi) via Fontshare, IBM Plex Mono via Google Fonts
-- [Lucide](https://lucide.dev/) icons
+- [Satoshi](https://www.fontshare.com/fonts/satoshi) via Fontshare, IBM Plex Mono via Google Fonts (loaded non-blocking; system fallbacks are used until available)
+- Vendor license notices are in `assets/vendor/`
 
 ## Data
 

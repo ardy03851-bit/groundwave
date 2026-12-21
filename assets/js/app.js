@@ -118,7 +118,7 @@ async function boot() {
     let startupTimer;
     try {
       await Promise.race([
-        Promise.all([loadData(setProgress), map.ready]),
+        loadData(setProgress),
         new Promise((resolve, reject) => {
           startupTimer = setTimeout(() => reject(new Error('The atlas is taking longer than expected to load')), 45000);
         })
