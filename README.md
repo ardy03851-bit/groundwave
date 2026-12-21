@@ -52,9 +52,14 @@ All three respect `prefers-reduced-motion`, and none of them respond to a finger
 across the map.
 
 At startup, a small radio-and-fire mark and a layered paper curtain frame the loader.
-The curtain is fed the real station-index progress (rather than a timer), then opens once
-map data and controls are ready. Both temporary WebGL canvases are released after the
-reveal; a paper progress bar and static SVG mark remain as graceful fallbacks.
+The mark spins above the title while a paper meter underneath carries the real
+station-index progress — there is only ever one progress readout on screen, and the
+shader curtain stays a plain sheet so nothing is drawn across the lettering. Once map
+data and controls are ready the curtain parts from the centre: five staggered cut-paper
+sheets with a slant, a bow and a clean edge shadow. Both temporary WebGL canvases are
+released after the reveal; a paper progress bar and static SVG mark remain as graceful
+fallbacks, and the reveal always completes — a watchdog hands control back to the app
+even if the GPU drops a frame or loses its context.
 
 ## Station logos
 

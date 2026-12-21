@@ -8,7 +8,7 @@ import { StationMap } from './map.js';
 import { RadioPlayer } from './player.js';
 import { SignalViz } from './viz.js';
 import { LiquidLayer } from './liquid.js';
-import { logoTile, installLogoFallback } from './logo.js';
+import { logoTile, installLogoFallback, hydrateLogos } from './logo.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -42,6 +42,7 @@ function debounce(fn, ms) {
 const state = {
   genre: 'all',
   panel: 'closed',
+  lastPanel: 'closed',
   selectedId: null,
   saved: new Set(store.get('groundwave.saved', [])),
   volume: typeof store.get('groundwave.volume', 0.8) === 'number' ? store.get('groundwave.volume', 0.8) : 0.8,
@@ -59,13 +60,27 @@ let paperLoader = null;
 let radioLogo = null;
 let pendingMapData = null;
 let loaderFinishTimer = null;
+let revealWatchdog = null;
 let pulseTimer = null;
 let toastTimer = null;
 let booted = false;
 
 /* ---------------- boot ---------------- */
 
+let bootErrorGuard = null;
+
 async function boot() {
+  /* If anything throws on the way in, say so on the loader instead of leaving
+     a frozen curtain on screen with no explanation. */
+  bootErrorGuard = (event) => {
+    if (booted) return;
+    const reason = event && (event.reason || event.error) || null;
+    console.warn('Groundwave failed during start-up', reason || event);
+    showLoadError(reason, 'ui');
+  };
+  window.addEventListener('error', bootErrorGuard);
+  window.addEventListener('unhandledrejection', bootErrorGuard);
+
   installLogoFallback();
   if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
 
@@ -95,8 +110,14 @@ async function boot() {
         },
         onComplete: finishLoaderTransition
       });
+      /* Only hand the loader's own paper background to the shader curtain when
+         there is a curtain to hand it to; otherwise the reveal flashes. */
+      if (!paperLoader.isUnavailable && $('loader')) $('loader').classList.add('has-curtain');
     }
-  } catch (err) { console.warn('Paper loading transition unavailable', err); }
+  } catch (err) {
+    paperLoader = null;
+    console.warn('Paper loading transition unavailable', err);
+  }
   try {
     if (window.WebGLPaperRadioFireLogo) {
       radioLogo = new window.WebGLPaperRadioFireLogo($('loaderBrand'), { loopDuration: 2.6 });
@@ -115,7 +136,12 @@ async function boot() {
       }, 180)
     });
     liquid.setProjector((lon, lat) => map.map.project([lon, lat]));
+  } catch (err) {
+    showLoadError(err, 'map');
+    return;
+  }
 
+  try {
     let startupTimer;
     try {
       await Promise.race([
@@ -128,40 +154,46 @@ async function boot() {
       clearTimeout(startupTimer);
     }
   } catch (err) {
-    showLoadError(err);
+    showLoadError(err, 'data');
     return;
   }
 
   if (!stations.length) {
-    showLoadError(new Error('No stations available'));
+    showLoadError(new Error('No stations available'), 'data');
     return;
   }
 
   try {
     pendingMapData = await toGeoJSONAsync((fraction) => {
-      setProgress(0.91 + fraction * 0.08, 'Plotting transmitters');
+      setProgress(0.91 + fraction * 0.08, 'Drawing the atlas');
     });
   } catch (err) {
-    showLoadError(err);
+    showLoadError(err, 'data');
     return;
   }
-  map.setGenre('all');
 
-  buildChips();
-  updateSavedCount();
+  try {
+    map.setGenre('all');
 
-  player = new RadioPlayer({ onChange: onPlayerChange });
-  player.setVolume(state.volume);
-  syncVolumeUI();
+    buildChips();
+    updateSavedCount();
 
-  bindUI();
-  syncMapPadding();
+    player = new RadioPlayer({ onChange: onPlayerChange });
+    player.setVolume(state.volume);
+    syncVolumeUI();
 
-  const deep = readHash();
-  if (deep != null && stations[deep]) {
-    selectStation(deep, { play: false, fly: true, source: 'link' });
-  } else if (window.innerWidth > 700) {
-    openPanel('index');
+    bindUI();
+    syncMapPadding();
+
+    const deep = readHash();
+    if (deep != null && stations[deep]) {
+      selectStation(deep, { play: false, fly: true, source: 'link' });
+    } else if (window.innerWidth > 700) {
+      openPanel('index');
+    }
+  } catch (err) {
+    showLoadError(err, 'ui');
+    return;
   }
 
   booted = true;
@@ -183,10 +215,26 @@ function beginLoaderExit() {
     }
     if (paperLoader) paperLoader.complete();
     else finishLoaderTransition();
+    // Belt and braces: whatever happens in the GPU layer, the loader is gone
+    // within a couple of seconds so the atlas is never stuck behind a curtain.
+    clearTimeout(revealWatchdog);
+    revealWatchdog = setTimeout(finishLoaderTransition, 2600);
   }, 280);
 }
 
+let loaderFinished = false;
 function finishLoaderTransition() {
+  if (loaderFinished) return;
+  const loaderEl = $('loader');
+  if (loaderEl && loaderEl.classList.contains('is-error')) return;
+  loaderFinished = true;
+  clearTimeout(loaderFinishTimer);
+  clearTimeout(revealWatchdog);
+  if (bootErrorGuard) {
+    window.removeEventListener('error', bootErrorGuard);
+    window.removeEventListener('unhandledrejection', bootErrorGuard);
+    bootErrorGuard = null;
+  }
   const loader = $('loader');
   if (loader) {
     loader.classList.remove('is-revealing');
@@ -224,18 +272,34 @@ function scheduleMapData() {
   }
 }
 
-function showLoadError(err) {
+const LOAD_ERROR_TEXT = {
+  data: 'The station index did not arrive. Check the connection, then try again.',
+  map: 'The map engine could not start on this device. Try a different browser, then reload.',
+  ui: 'The atlas hit a problem while setting itself up. Reloading usually clears it.',
+  generic: 'The atlas could not finish loading. Check the connection, then try again.'
+};
+
+function showLoadError(err, kind = 'generic') {
   const loader = $('loader');
-  if (loader) loader.classList.add('is-error');
-  if (paperLoader) paperLoader.pause();
+  if (loader) {
+    loader.classList.remove('is-completing');
+    loader.classList.add('is-error');
+  }
+  clearTimeout(loaderFinishTimer);
+  clearTimeout(revealWatchdog);
+  if (paperLoader) {
+    const effect = paperLoader;
+    paperLoader = null;
+    effect.destroy();
+  }
   if (radioLogo) {
     radioLogo.destroy();
     radioLogo = null;
   }
   const status = $('loaderStatus');
-  if (status) {
-    status.textContent = 'Could not load the station index. Check your connection and try again.';
-  }
+  if (status) status.textContent = LOAD_ERROR_TEXT[kind] || LOAD_ERROR_TEXT.generic;
+  const percent = $('loaderPercent');
+  if (percent) percent.textContent = '—';
   const bar = $('loaderBar');
   if (bar) bar.style.background = 'var(--accent)';
   const inner = document.querySelector('.loader__inner');
@@ -277,12 +341,17 @@ function renderPanel() {
   if (state.panel === 'closed') {
     panel.hidden = true;
     document.getElementById('app').classList.remove('panel-open');
+    state.lastPanel = 'closed';
     return;
   }
   panel.hidden = false;
   panel.classList.toggle('panel--detail', state.panel === 'detail');
   document.getElementById('app').classList.add('panel-open');
   const body = $('panelBody');
+  if (state.lastPanel !== state.panel) {
+    body.scrollTop = 0;
+    state.lastPanel = state.panel;
+  }
   if (state.panel === 'index') return renderIndex(body);
   if (state.panel === 'detail') return renderDetail(body);
   if (state.panel === 'saved') return renderSaved(body);
@@ -304,6 +373,7 @@ function setPanelHead(eyebrow, title, station) {
       mark.innerHTML = logoTile(station, 'logo--head');
       mark.dataset.logoHost = String(station.id);
     }
+    hydrateLogos(mark);
   } else if (mark) {
     mark.remove();
   }
@@ -343,6 +413,7 @@ function renderIndex(body) {
       : '';
     body.innerHTML = `<div class="rows">${items.map(rowHtml).join('')}</div>${more}`;
   }
+  hydrateLogos(body);
   if (window.lucide) window.lucide.createIcons();
 }
 
@@ -409,6 +480,7 @@ function renderDetail(body) {
       <div class="rows">${nearby.map(rowHtml).join('')}</div>` : ''}
       <p class="detail__note">Streams come straight from the broadcaster. If a station has gone quiet, the signal may be off air — try another nearby.</p>
     </div>`;
+  hydrateLogos(body);
   if (window.lucide) window.lucide.createIcons();
 }
 
@@ -427,6 +499,7 @@ function renderSaved(body) {
   } else {
     body.innerHTML = `<div class="rows">${items.map(rowHtml).join('')}</div>`;
   }
+  hydrateLogos(body);
   if (window.lucide) window.lucide.createIcons();
 }
 
@@ -572,8 +645,14 @@ function updatePlayerUI() {
   if (genreEl) genreEl.textContent = genreLabel(s.genre) || '';
   const badge = $('playerBadge');
   if (badge && badge.dataset.logoHost !== String(s.id)) {
-    badge.outerHTML = logoTile(s, 'logo--player')
-      .replace('class="logo logo--player"', 'id="playerBadge" class="logo logo--player"');
+    const holder = document.createElement('div');
+    holder.innerHTML = logoTile(s, 'logo--player');
+    const fresh = holder.firstElementChild;
+    if (fresh) {
+      fresh.id = 'playerBadge';
+      badge.replaceWith(fresh);
+      hydrateLogos(fresh);
+    }
   }
   $('playBtn').setAttribute('aria-label', status === 'playing' ? 'Pause station' : 'Play station');
 
@@ -635,6 +714,7 @@ function runSearch() {
   }
   results.hidden = false;
   $('search').setAttribute('aria-expanded', 'true');
+  hydrateLogos(results);
 }
 
 function moveSearch(delta) {
@@ -712,15 +792,17 @@ function syncVolumeUI() {
   muteBtn.setAttribute('aria-pressed', String(muted));
 }
 
+let toastHideTimer = null;
 function toast(message) {
   const el = $('toast');
   el.textContent = message;
   el.hidden = false;
   requestAnimationFrame(() => el.classList.add('is-visible'));
   clearTimeout(toastTimer);
+  clearTimeout(toastHideTimer);
   toastTimer = setTimeout(() => {
     el.classList.remove('is-visible');
-    setTimeout(() => { el.hidden = true; }, 240);
+    toastHideTimer = setTimeout(() => { el.hidden = true; }, 240);
   }, 3800);
 }
 
@@ -733,11 +815,12 @@ function syncMapPadding() {
   const right = panelOpen && wide ? 368 : 0;
   const bottom = playerVisible ? 88 : 24;
   const top = 72;
-  const key = [top, right, bottom, 0].join(',');
+  const left = 0;
+  const key = [top, right, bottom, left].join(',');
   if (key === lastPadding) return;
   lastPadding = key;
   try {
-    map.map.setPadding({ top, right, bottom, left: 0 });
+    map.map.setPadding({ top, right, bottom, left });
   } catch (err) { /* map not ready */ }
 }
 
@@ -905,6 +988,8 @@ function bindUI() {
       e.preventDefault();
       $('search').focus();
     } else if (e.code === 'Space') {
+      /* let a focused button or link keep the space bar for itself */
+      if (e.target instanceof HTMLElement && e.target.closest('button, a, input, [role="button"]')) return;
       e.preventDefault();
       togglePlay();
     }

@@ -326,7 +326,7 @@
       }
       this.container.appendChild(this.canvas);
 
-      this.dpr = Math.min(window.devicePixelRatio || 1, 1.35);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
       this.startTime = performance.now();
       this.rafId = null;
       this.isDestroyed = false;
@@ -347,8 +347,20 @@
         this._ro.observe(this.container);
       }
       this.resize();
-      if (this.reducedMotion) this._drawFrame(0);
-      else this._startLoop();
+      /* Paint the first frame straight away: the mark replaces the static SVG
+         fallback the moment the canvas exists, so there is no empty box. */
+      this._drawFrame(0);
+      this._onContextLost = (event) => {
+        event.preventDefault();
+        this.isDestroyed = true;
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+        this.container.classList.remove('has-webgl-logo');
+        this.canvas.remove();
+        this.gl = null;
+      };
+      this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
+      if (!this.reducedMotion) this._startLoop();
     }
 
     _compileShader(type, source) {
@@ -401,7 +413,7 @@
 
     resize() {
       if (!this.gl || this.isDestroyed) return;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 1.35);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
       const rect = this.container.getBoundingClientRect();
       const w = Math.floor(Math.max(1, rect.width || window.innerWidth) * this.dpr);
       const h = Math.floor(Math.max(1, rect.height || window.innerHeight) * this.dpr);
@@ -441,6 +453,7 @@
       if (this.rafId) cancelAnimationFrame(this.rafId);
       if (this._ro) this._ro.disconnect();
       if (this._onResize) window.removeEventListener('resize', this._onResize);
+      if (this._onContextLost) this.canvas.removeEventListener('webglcontextlost', this._onContextLost, false);
       if (this.gl && this.gl.getExtension('WEBGL_lose_context')) this.gl.getExtension('WEBGL_lose_context').loseContext();
       if (this.canvas.parentNode) this.canvas.parentNode.removeChild(this.canvas);
       if (this.container && this.container.classList) this.container.classList.remove('has-webgl-logo');

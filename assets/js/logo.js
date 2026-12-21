@@ -32,15 +32,45 @@ const escAttr = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
 
-/** Markup for a logo tile. Falls back to initials if every source fails. */
+/** Markup for a logo tile. Falls back to initials if every source fails.
+ *  The image carries its address in `data-logo-src` and is only given a real
+ *  `src` when its tile is actually on screen — a panel of eighty rows would
+ *  otherwise fire a hundred and sixty favicon requests at once. */
 export function logoTile(station, extraClass = '') {
   if (!station) return '<span class="logo"><span class="logo__mono">··</span></span>';
   const src = logoSources(station)[0];
   const img = src
-    ? `<img src="${escAttr(src)}" alt="" loading="lazy" decoding="async" data-logo>`
+    ? `<img alt="" decoding="async" referrerpolicy="no-referrer" data-logo data-logo-src="${escAttr(src)}">`
     : '';
   return `<span class="logo ${extraClass}" data-logo-host="${escAttr(String(station.id))}">` +
     `<span class="logo__mono">${escAttr(initials(station.name))}</span>${img}</span>`;
+}
+
+let observer = null;
+
+function startObserver() {
+  if (observer || typeof IntersectionObserver === 'undefined') return;
+  observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const img = entry.target;
+      observer.unobserve(img);
+      const src = img.getAttribute('data-logo-src');
+      if (src && !img.getAttribute('src')) img.setAttribute('src', src);
+    }
+  }, { rootMargin: '240px 0px' });
+}
+
+/** Ask for the marks of the tiles that just landed in the document. */
+export function hydrateLogos(root = document) {
+  const tiles = root.querySelectorAll('img[data-logo][data-logo-src]');
+  if (!tiles.length) return;
+  startObserver();
+  for (const img of tiles) {
+    if (img.getAttribute('src')) continue;
+    if (observer) observer.observe(img);
+    else img.setAttribute('src', img.getAttribute('data-logo-src'));
+  }
 }
 
 /** Replace a failed image with the next candidate, or reveal the monogram. */

@@ -21,7 +21,6 @@ export class RadioPlayer {
     const audio = new Audio();
     audio.preload = 'none';
     audio.setAttribute('playsinline', '');
-    audio.crossOrigin = null;
     this.audio = audio;
 
     audio.addEventListener('playing', () => {
@@ -121,11 +120,17 @@ export class RadioPlayer {
     this.station = station;
     this.audio.pause();
     this.audio.src = station.url;
-    this.audio.load();
     this._syncMediaSession();
-    this._set('loading');
-    if (autoplay) this._start();
-    this._startTimer();
+    if (autoplay) {
+      this.audio.load();
+      this._set('loading');
+      this._start();
+      this._startTimer();
+    } else {
+      /* selected from a deep link or a paused browse: stay quiet, and do not
+         run the failover clock against a stream nobody asked to hear yet */
+      this._set('paused');
+    }
   }
 
   _start() {
