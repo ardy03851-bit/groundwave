@@ -55,6 +55,9 @@ let map = null;
 let player = null;
 let viz = null;
 let liquid = null;
+let paperLoader = null;
+let radioLogo = null;
+let loaderFinishTimer = null;
 let pulseTimer = null;
 let toastTimer = null;
 let booted = false;
@@ -67,10 +70,37 @@ async function boot() {
 
   const loaderBar = $('loaderBar');
   const loaderStatus = $('loaderStatus');
+  const loaderPercent = $('loaderPercent');
+  const loaderProgress = $('loaderProgress');
   const setProgress = (p, text) => {
-    if (loaderBar) loaderBar.style.width = Math.round(p * 100) + '%';
+    const value = Math.max(0, Math.min(1, Number(p) || 0));
+    const percent = Math.round(value * 100);
+    if (loaderBar) loaderBar.style.width = percent + '%';
     if (loaderStatus && text) loaderStatus.textContent = text;
+    if (loaderPercent) loaderPercent.textContent = percent + '%';
+    if (loaderProgress) loaderProgress.setAttribute('aria-valuenow', String(percent));
+    if (paperLoader) paperLoader.setProgress(value);
   };
+
+  try {
+    if (window.WebGLPaperLoaderTransition) {
+      paperLoader = new window.WebGLPaperLoaderTransition({
+        autoPlay: false,
+        container: $('loader'),
+        zIndex: 0,
+        onStateChange: (phase) => {
+          const loader = $('loader');
+          if (loader) loader.classList.toggle('is-revealing', phase === 'TRANSITION');
+        },
+        onComplete: finishLoaderTransition
+      });
+    }
+  } catch (err) { console.warn('Paper loading transition unavailable', err); }
+  try {
+    if (window.WebGLPaperRadioFireLogo) {
+      radioLogo = new window.WebGLPaperRadioFireLogo($('loaderBrand'), { loopDuration: 2.6 });
+    }
+  } catch (err) { console.warn('Paper radio logo unavailable', err); }
 
   try {
     if (!window.maplibregl) throw new Error('The map engine did not load');
@@ -106,7 +136,7 @@ async function boot() {
     return;
   }
 
-  setProgress(1, 'On air');
+  setProgress(0.94, 'Plotting transmitters');
   map.setData(toGeoJSON());
   map.setGenre('all');
 
@@ -127,24 +157,60 @@ async function boot() {
     openPanel('index');
   }
 
-  setTimeout(() => {
-    const loader = $('loader');
-    if (loader) {
-      loader.classList.add('is-done');
-      loader.setAttribute('aria-hidden', 'true');
-    }
-  }, 260);
-
   booted = true;
+  setProgress(1, 'On air');
+  beginLoaderExit();
+}
+
+function beginLoaderExit() {
+  const loader = $('loader');
+  if (!loader || loader.classList.contains('is-completing')) return;
+  loader.classList.remove('is-error');
+  loader.classList.add('is-completing');
+  clearTimeout(loaderFinishTimer);
+  // Let the radio-fire mark spin out first, then part the layered paper curtain.
+  loaderFinishTimer = setTimeout(() => {
+    if (radioLogo) {
+      radioLogo.destroy();
+      radioLogo = null;
+    }
+    if (paperLoader) paperLoader.complete();
+    else finishLoaderTransition();
+  }, 280);
+}
+
+function finishLoaderTransition() {
+  const loader = $('loader');
+  if (loader) {
+    loader.classList.remove('is-revealing');
+    loader.classList.add('is-done');
+    loader.setAttribute('aria-hidden', 'true');
+  }
+  if (radioLogo) {
+    radioLogo.destroy();
+    radioLogo = null;
+  }
+  if (paperLoader) {
+    const effect = paperLoader;
+    paperLoader = null;
+    effect.destroy();
+  }
 }
 
 function showLoadError(err) {
+  const loader = $('loader');
+  if (loader) loader.classList.add('is-error');
+  if (paperLoader) paperLoader.pause();
+  if (radioLogo) {
+    radioLogo.destroy();
+    radioLogo = null;
+  }
   const status = $('loaderStatus');
   if (status) {
     status.textContent = 'Could not load the station index. Check your connection and try again.';
   }
   const bar = $('loaderBar');
-  if (bar) bar.style.background = '#d1685c';
+  if (bar) bar.style.background = 'var(--accent)';
   const inner = document.querySelector('.loader__inner');
   if (inner && !document.getElementById('loaderRetry')) {
     const btn = document.createElement('button');
