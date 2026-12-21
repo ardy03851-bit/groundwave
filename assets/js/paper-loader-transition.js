@@ -2,15 +2,18 @@
  * WebGLPaperLoaderTransition — Cut-Paper Curtain + Full-Screen Transition
  * Groundwave adaptation: warm paper + ink + signal red • Smooth refresh-rate motion • Zero grain
  *
- * The original effect also painted a thin progress bay across the middle of the
- * viewport. Groundwave shows real loading copy (mark, title, status, meter) in
- * that exact spot, so the bay was removed: this layer is the paper cover sheet
- * and nothing else. Progress is read from the DOM meter; the sheet just parts.
+ * The progress bay from the original effect is back, but it no longer floats in
+ * the middle of the viewport: the controller hands this layer the exact box of
+ * the DOM progress rule (below the loader copy), so the cut-paper bay draws in
+ * that slot and can never sit under the title or the status line again. The
+ * same y-position becomes the seam the cover sheets part along, so the rule
+ * reads as the incision that opens the atlas.
  *
  * Usage:
  *   const curtain = new WebGLPaperLoaderTransition({ container: loaderEl });
- *   curtain.setProgress(0.5);   // keeps the sheet closed, no frame loop
- *   curtain.complete();         // parts the sheet, then fires onComplete
+ *   curtain.setBayElement(progressRuleEl);  // where the bay is anchored
+ *   curtain.setProgress(0.5);               // fills the bay
+ *   curtain.complete();                     // parts the sheet, fires onComplete
  */
 
 (function (global) {
@@ -23,7 +26,10 @@
 
             uniform vec2 u_resolution;
             uniform float u_time;        // Continuous seconds (refresh-rate driven)
+            uniform float u_progress;    // Loading bay fill (0.0 -> 1.0)
             uniform float u_transition;  // Whole-screen reveal progress (0.0 -> 1.0)
+            uniform vec4 u_bay;          // xy = bay centre, zw = bay half-size (height-normalised, y up)
+            uniform float u_seamY;       // Vertical line the paper parts along (height-normalised, y up)
 
             const float PI = 3.14159265;
 
@@ -31,6 +37,7 @@
             const vec3 COLOR_CURTAIN = vec3(0.925, 0.902, 0.842); // Warm paper cover sheet
             const vec3 COLOR_TRACK   = vec3(0.824, 0.796, 0.713); // Recessed paper rule
             const vec3 COLOR_OUTER   = vec3(0.690, 0.263, 0.114); // Groundwave signal red
+            const vec3 COLOR_OUTER_LIGHT = vec3(0.788, 0.396, 0.180); // Warm ember ribbon
             const vec3 COLOR_MID     = vec3(0.824, 0.796, 0.713); // Warm stock
             const vec3 COLOR_INNER   = vec3(0.886, 0.863, 0.793); // Light stock
             const vec3 COLOR_CORE    = vec3(0.957, 0.945, 0.906); // Paper ivory
@@ -112,6 +119,7 @@
                 float nx = p.x / max(aspect * 0.5, 0.001);
 
                 float tr = clamp(u_transition, 0.0, 1.0);
+                float prog = clamp(u_progress, 0.0, 1.0);
 
                 // Everything sharp on a sheet (bevel + fold) fades in as it opens,
                 // so the closed cover is one flat, quiet piece of paper.
@@ -121,7 +129,7 @@
                 // Gentle origami slant & bow that eases seamlessly from a straight horizontal cut
                 float slantAmt = smoothstep(0.06, 0.44, tr);
                 float bowAmt = sin(smoothstep(0.06, 0.74, tr) * PI);
-                float seamY = nx * 0.064 * slantAmt + (1.0 - nx * nx) * 0.030 * bowAmt;
+                float seamY = u_seamY + nx * 0.064 * slantAmt + (1.0 - nx * nx) * 0.030 * bowAmt;
 
                 // Staggered vertical opening distances for the 5 parting cardstock layers
                 // 0.80 clears all four corners of any aspect ratio comfortably
@@ -177,14 +185,80 @@
                 vec3 c0 = shadeCurtainSheet(COLOR_CURTAIN, p, d0, 0.90 * foldFade, edgeFade);
                 compositeSheet(col, alpha, d0, (seamY + open0) - (p.y + offU * 1.2), (p.y - offL * 1.2) - (seamY - open0), aa, c0, 0.42);
 
-                // No loading bay is drawn here on purpose.
-                //
-                // The original effect painted a thin progress slot across the
-                // exact centre of the viewport. Groundwave already owns that
-                // space with real, readable loading copy (brand mark, title,
-                // status line and a progress rule), so the shader drew a second
-                // progress bar straight through the text. This layer is now a
-                // pure cut-paper curtain: it holds the paper, then parts.
+                // ==================================================================
+                // THIN LOADING BAY + SEAMLESS EDGE-TO-EDGE SLICE FILAMENT
+                // Anchored to the DOM progress rule beneath the loader copy, so the
+                // bar can never land underneath the title or the status line.
+                // ==================================================================
+                if (tr < 0.20 && u_bay.z > 0.0001) {
+                    float bayHalfW = max(u_bay.z, 0.02);
+                    float bayHalfH = max(u_bay.w, 3.0 / res.y);
+                    float bayVis = 1.0 - smoothstep(0.11, 0.17, tr);
+                    float stretchT = easeOutCubic(clamp(tr / 0.15, 0.0, 1.0));
+                    float slitHalfW = mix(bayHalfW, aspect * 0.58, stretchT);
+                    float slitHalfH = mix(bayHalfH, max(1.8 / res.y, 0.0024), smoothstep(0.02, 0.14, tr));
+
+                    vec2 pBay = vec2(p.x - u_bay.x, p.y - u_bay.y);
+                    float dBay = sdRoundBox(pBay, vec2(slitHalfW, slitHalfH), slitHalfH);
+                    float bayMask = smoothstep(aa, -aa, dBay) * bayVis;
+
+                    // Crisp recessed die-cut slot shadow & lower bevel lip
+                    float trackEdge = smoothstep(0.0045, 0.0, abs(dBay)) * bayVis * (1.0 - smoothstep(0.0, 0.08, tr));
+                    float bottomLip = trackEdge * smoothstep(-0.0005, -0.003, pBay.y);
+                    float topLip    = trackEdge * smoothstep(0.0005, 0.003, pBay.y);
+                    col = mix(col, COLOR_CORE, bottomLip * 0.11);
+                    col *= (1.0 - topLip * 0.35);
+
+                    if (bayMask > 0.001) {
+                        // Empty recessed track interior with gentle upper inner shadow
+                        float innerSh = smoothstep(-slitHalfH * 0.2, slitHalfH, pBay.y) * 0.38;
+                        vec3 bayCol = COLOR_TRACK * (1.0 - innerSh);
+
+                        // Horizontal fill coordinate inside the thin bay
+                        float xLeft = -slitHalfW;
+                        float xRight = slitHalfW;
+                        float xFill = mix(xLeft, xRight, prog);
+                        float fillSpan = max(xFill - xLeft, 0.0001);
+
+                        // Slanted cut-paper front coordinate
+                        float sx = pBay.x - pBay.y * 1.45;
+                        float fillMask = smoothstep(aa * 1.2, -aa * 1.2, sx - xFill) * smoothstep(0.0, 0.008, prog);
+
+                        // Subtle gliding layered cardstock ribbons inside the filled bar
+                        float uFill = clamp((sx - xLeft) / fillSpan, 0.0, 1.0);
+                        vec3 ribbonCol = COLOR_OUTER;
+
+                        // Broad warm cardstock ribbon flowing forward smoothly
+                        float sweepMid = fract(u_time * 0.62) * 1.55 - 0.30;
+                        float midBand = smoothstep(0.32, 0.29, abs(uFill - sweepMid)) * smoothstep(0.02, 0.15, prog);
+                        ribbonCol = mix(ribbonCol, COLOR_OUTER_LIGHT, midBand);
+
+                        // Fast paper highlight strip trailing behind the head
+                        float sweepIn = fract(u_time * 0.62 - 0.14) * 1.55 - 0.30;
+                        float inBand = smoothstep(0.14, 0.115, abs(uFill - sweepIn)) * smoothstep(0.04, 0.18, prog);
+                        ribbonCol = mix(ribbonCol, COLOR_INNER, inBand);
+
+                        // Crisp solid leading stack near the active progress front
+                        float headDist = xFill - sx;
+                        float midHead = smoothstep(0.085, 0.080, headDist) * smoothstep(-0.002, 0.002, headDist);
+                        float inHead  = smoothstep(0.036, 0.032, headDist) * smoothstep(-0.002, 0.002, headDist);
+                        float coreTip = smoothstep(0.011, 0.007, headDist) * smoothstep(-0.002, 0.002, headDist);
+
+                        ribbonCol = mix(ribbonCol, COLOR_OUTER_LIGHT, midHead);
+                        ribbonCol = mix(ribbonCol, COLOR_INNER, inHead);
+                        ribbonCol = mix(ribbonCol, COLOR_CORE, coreTip);
+
+                        // Subtle vertical bevel lift inside the thin paper ribbon
+                        ribbonCol *= mix(0.92, 1.08, smoothstep(-slitHalfH, slitHalfH, pBay.y));
+
+                        // Full-width ivory ignition flash right as the bay hits 100% and slices open
+                        float flashAmt = smoothstep(0.0, 0.05, tr) * (1.0 - smoothstep(0.09, 0.17, tr));
+                        ribbonCol = mix(ribbonCol, COLOR_CORE, clamp(flashAmt * 1.1, 0.0, 1.0));
+
+                        bayCol = mix(bayCol, ribbonCol, max(fillMask, flashAmt * 0.9));
+                        col = mix(col, bayCol, bayMask);
+                    }
+                }
 
                 // Clean premultiplied alpha output (strictly zero grain noise)
                 col = min(max(col, vec3(0.0)), vec3(alpha));
@@ -195,8 +269,8 @@
     constructor(options = {}) {
       this.options = Object.assign({
         autoPlay: false,
-        loadDuration: 1.85,
-        transitionDuration: 1.45,
+        loadDuration: 2.45,
+        transitionDuration: 1.55,
         container: null,
         zIndex: 0,
         onStateChange: null,
@@ -227,6 +301,11 @@
       this.transition = 0.0;
       this.rafId = null;
       this.isDestroyed = false;
+      /* Loading bay geometry: centre xy + half-size zw, height-normalised, y up. */
+      this.bayElement = null;
+      this.bay = [0.0, 0.0, 0.0, 0.0];
+      this.seamY = 0.0;
+      this.lastDraw = 0;
 
       const glOpts = { alpha: true, premultipliedAlpha: true, antialias: true };
       this.gl = this.canvas.getContext('webgl', glOpts) ||
@@ -298,7 +377,10 @@
       this.uniforms = {
         resolution: gl.getUniformLocation(this.program, 'u_resolution'),
         time: gl.getUniformLocation(this.program, 'u_time'),
-        transition: gl.getUniformLocation(this.program, 'u_transition')
+        progress: gl.getUniformLocation(this.program, 'u_progress'),
+        transition: gl.getUniformLocation(this.program, 'u_transition'),
+        bay: gl.getUniformLocation(this.program, 'u_bay'),
+        seamY: gl.getUniformLocation(this.program, 'u_seamY')
       };
       return true;
     }
@@ -313,6 +395,41 @@
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     }
 
+    /* Anchor the shader bay to the real progress rule in the loader copy. */
+    setBayElement(element) {
+      this.bayElement = element || null;
+      this._measureBay();
+      if (this.gl && !this.isDestroyed && this.phase !== 'IDLE') this._renderFrame();
+    }
+
+    _measureBay() {
+      const host = this.container ? this.container.getBoundingClientRect() : null;
+      const h = host && host.height > 1 ? host.height : 1;
+      const el = this.bayElement;
+      if (!host || !el || !el.isConnected) {
+        this.bay = [0.0, 0.0, 0.0, 0.0];
+        this.seamY = 0.0;
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      /* An unlayouted or hidden rule has no box: leave the bay off rather than
+         painting a stray slot across the cover sheet. */
+      if (!rect.width || !rect.height) {
+        this.bay = [0.0, 0.0, 0.0, 0.0];
+        this.seamY = 0.0;
+        return;
+      }
+      const cx = rect.left + rect.width * 0.5 - (host.left + host.width * 0.5);
+      const cy = rect.top + rect.height * 0.5 - (host.top + host.height * 0.5);
+      this.bay = [
+        cx / h,
+        -cy / h,
+        Math.max(rect.width * 0.5 / h, 0.02),
+        Math.max(rect.height * 0.5 / h, 0.0018)
+      ];
+      this.seamY = -cy / h;
+    }
+
     resize() {
       if (!this.gl || this.isDestroyed) return;
       this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -324,6 +441,7 @@
         this.canvas.height = h;
         this.gl.viewport(0, 0, w, h);
       }
+      this._measureBay();
     }
 
     _finishImmediately() {
@@ -355,11 +473,16 @@
        Draw once and keep the GPU idle instead of looping at 60 fps. */
     setProgress(value) {
       this.targetProgress = Math.max(0, Math.min(1, value));
-      this.progress = this.targetProgress;
-      if (!this.gl || this.isUnavailable || this.completed) return;
+      if (!this.gl || this.isUnavailable || this.completed) {
+        this.progress = this.targetProgress;
+        return;
+      }
       if (this.phase === 'IDLE') this.phase = 'LOADING';
       this.canvas.style.display = 'block';
+      /* First paint lands immediately; after that the bay glides toward the
+         target so chunked data arrival reads as paper, not as steps. */
       this._renderFrame();
+      if (!this.rafId && this.phase === 'LOADING') this._startLoop();
     }
 
     pause() {
@@ -408,7 +531,15 @@
       if (this.rafId || this.isDestroyed) return;
       const tick = () => {
         if (this.isDestroyed) return;
-        this._renderFrame();
+        /* While loading, the bay only needs enough frames to keep its ribbon
+           gliding: draw at ~28 fps and leave the GPU alone the rest of the
+           time. The reveal itself always runs at full refresh rate. */
+        const minGap = this.phase === 'LOADING' ? 34 : 0;
+        const now = performance.now();
+        if (!minGap || now - this.lastDraw >= minGap) {
+          this.lastDraw = now;
+          this._renderFrame();
+        }
         if (this.phase !== 'IDLE') this.rafId = requestAnimationFrame(tick);
         else this.rafId = null;
       };
@@ -453,7 +584,10 @@
       gl.useProgram(this.program);
       gl.uniform2f(this.uniforms.resolution, this.canvas.width, this.canvas.height);
       gl.uniform1f(this.uniforms.time, nowSec);
+      gl.uniform1f(this.uniforms.progress, this.progress);
       gl.uniform1f(this.uniforms.transition, this.transition);
+      gl.uniform4f(this.uniforms.bay, this.bay[0], this.bay[1], this.bay[2], this.bay[3]);
+      gl.uniform1f(this.uniforms.seamY, this.seamY);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
 

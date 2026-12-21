@@ -6,8 +6,8 @@ import {
 } from './data.js';
 import { StationMap } from './map.js';
 import { RadioPlayer } from './player.js';
-import { SignalViz } from './viz.js';
 import { LiquidLayer } from './liquid.js';
+import { AtlasEffects } from './effects.js';
 import { logoTile, installLogoFallback, hydrateLogos } from './logo.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,6 +23,21 @@ const store = {
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (err) { /* private mode */ }
   }
 };
+
+/* Some labels carry a paper effect canvas as a child. Assigning textContent
+   would throw that canvas away, so swap only the text nodes. */
+function setLabel(el, value) {
+  if (!el) return;
+  const text = String(value == null ? '' : value);
+  const nodes = Array.from(el.childNodes);
+  const textNode = nodes.find((n) => n.nodeType === 3);
+  if (textNode) {
+    nodes.forEach((n) => { if (n !== textNode && n.nodeType === 3) n.remove(); });
+    textNode.nodeValue = text;
+    return;
+  }
+  el.insertBefore(document.createTextNode(text), el.firstChild);
+}
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -54,13 +69,19 @@ const state = {
 
 let map = null;
 let player = null;
-let viz = null;
 let liquid = null;
+const fx = new AtlasEffects();
 let paperLoader = null;
 let radioLogo = null;
 let pendingMapData = null;
 let loaderFinishTimer = null;
 let revealWatchdog = null;
+/* Long enough to read the cut-paper bay fill and the status line, short
+   enough that a warm cache still feels instant. */
+const MIN_LOAD_MS = 2400;
+const LOADER_HOLD_MS = 480;
+const bootStartedAt = performance.now();
+
 let pulseTimer = null;
 let toastTimer = null;
 let booted = false;
@@ -112,7 +133,14 @@ async function boot() {
       });
       /* Only hand the loader's own paper background to the shader curtain when
          there is a curtain to hand it to; otherwise the reveal flashes. */
-      if (!paperLoader.isUnavailable && $('loader')) $('loader').classList.add('has-curtain');
+      if (!paperLoader.isUnavailable && $('loader')) {
+        $('loader').classList.add('has-curtain');
+        /* The bay is anchored to the real progress rule under the loader copy,
+           so the shader can never paint across the title or the status line. */
+        if (typeof paperLoader.setBayElement === 'function') {
+          paperLoader.setBayElement($('loaderProgress'));
+        }
+      }
     }
   } catch (err) {
     paperLoader = null;
@@ -141,8 +169,11 @@ async function boot() {
     return;
   }
 
+  observeConnection();
+
   try {
     let startupTimer;
+    const indexStartedAt = performance.now();
     try {
       await Promise.race([
         loadData(setProgress),
@@ -152,6 +183,11 @@ async function boot() {
       ]);
     } finally {
       clearTimeout(startupTimer);
+    }
+    /* The station index is the biggest single download of the session: its
+       cost is the best throughput sample we can take for free. */
+    if (stations.length) {
+      fx.sampleConnection(stations.length * 190, performance.now() - indexStartedAt);
     }
   } catch (err) {
     showLoadError(err, 'data');
@@ -183,6 +219,7 @@ async function boot() {
     syncVolumeUI();
 
     bindUI();
+    mountEffects();
     syncMapPadding();
 
     const deep = readHash();
@@ -198,7 +235,10 @@ async function boot() {
 
   booted = true;
   setProgress(1, 'On air');
-  beginLoaderExit();
+  /* A minimum on-screen time for the loader: fast caches used to flash the
+     whole thing past in half a second, which made the paper bay unreadable. */
+  const waited = performance.now() - bootStartedAt;
+  setTimeout(beginLoaderExit, Math.max(0, MIN_LOAD_MS - waited));
 }
 
 function beginLoaderExit() {
@@ -207,7 +247,8 @@ function beginLoaderExit() {
   loader.classList.remove('is-error');
   loader.classList.add('is-completing');
   clearTimeout(loaderFinishTimer);
-  // Let the radio-fire mark spin out first, then part the layered paper curtain.
+  // Hold the completed bay for a beat, let the mark spin out, then part the
+  // layered paper curtain.
   loaderFinishTimer = setTimeout(() => {
     if (radioLogo) {
       radioLogo.destroy();
@@ -218,8 +259,8 @@ function beginLoaderExit() {
     // Belt and braces: whatever happens in the GPU layer, the loader is gone
     // within a couple of seconds so the atlas is never stuck behind a curtain.
     clearTimeout(revealWatchdog);
-    revealWatchdog = setTimeout(finishLoaderTransition, 2600);
-  }, 280);
+    revealWatchdog = setTimeout(finishLoaderTransition, 3000);
+  }, LOADER_HOLD_MS);
 }
 
 let loaderFinished = false;
@@ -296,6 +337,8 @@ function showLoadError(err, kind = 'generic') {
     radioLogo.destroy();
     radioLogo = null;
   }
+  /* The curtain is gone, so the readable DOM progress rule takes over again. */
+  if (loader) loader.classList.remove('has-curtain');
   const status = $('loaderStatus');
   if (status) status.textContent = LOAD_ERROR_TEXT[kind] || LOAD_ERROR_TEXT.generic;
   const percent = $('loaderPercent');
@@ -351,6 +394,7 @@ function renderPanel() {
   if (state.lastPanel !== state.panel) {
     body.scrollTop = 0;
     state.lastPanel = state.panel;
+    fx.replayHighlight('panelTitle');
   }
   if (state.panel === 'index') return renderIndex(body);
   if (state.panel === 'detail') return renderDetail(body);
@@ -360,7 +404,7 @@ function renderPanel() {
 
 function setPanelHead(eyebrow, title, station) {
   $('panelEyebrow').textContent = eyebrow;
-  $('panelTitle').textContent = title;
+  setLabel($('panelTitle'), title);
   const head = document.querySelector('.panel__head');
   let mark = head.querySelector('.panel__mark');
   if (station) {
@@ -538,22 +582,26 @@ function selectStation(id, opts = {}) {
   map.flyToStation(s);
   writeHash(id);
   syncTransport();
-  setTimeout(pulseAtStation, 980);
+  window.setTimeout(() => pulseAtStation(1, 'select'), 900);
 }
 
 /* ---------------- liquid layer ---------------- */
 
-function pulseAtStation(strength = 1) {
+function pulseAtStation(strength = 1, kind = 'select') {
   if (!liquid || !map || !map.map || state.selectedId == null) return;
   const s = stations[state.selectedId];
   if (!s) return;
-  liquid.pulse(s.lon, s.lat, strength);
+  liquid.pulse(s.lon, s.lat, strength, kind);
+  if (kind === 'select' && fx.flare) {
+    const point = map.map.project([s.lon, s.lat]);
+    if (point) fx.flareAt(point.x, point.y);
+  }
 }
 
 function syncSignalPulse() {
   const live = player && player.station && player.status === 'playing';
   if (live && !pulseTimer) {
-    pulseTimer = setInterval(() => pulseAtStation(0.5), 5200);
+    pulseTimer = setInterval(() => pulseAtStation(0.75, 'live'), 5200);
   } else if (!live && pulseTimer) {
     clearInterval(pulseTimer);
     pulseTimer = null;
@@ -588,10 +636,9 @@ function onPlayerChange({ status, station, detail }) {
   if (status === 'error' && detail) toast(detail);
   if (map) map.setPlaying(status === 'playing');
   syncSignalPulse();
-  if (viz) {
-    viz.setActive(status === 'playing' || status === 'loading');
-    viz.setLevel(status === 'playing' ? 0.6 : 0);
-  }
+  /* Buffering is the most honest local read on the link, so the fire reacts
+     to the stream as well as to what the browser knows about the network. */
+  fx.noteStreamStatus(status);
   syncTransport();
   updatePlayerUI();
   if (state.panel === 'detail') {
@@ -627,6 +674,7 @@ function updatePlayerUI() {
   if (!player || !player.station) {
     el.hidden = true;
     $('app').classList.remove('has-player');
+    fx.pauseSignal(true);
     syncMapPadding();
     return;
   }
@@ -639,7 +687,7 @@ function updatePlayerUI() {
   el.classList.toggle('is-error', status === 'error');
 
   $('playerStatus').textContent = STATUS_TEXT[status] || 'Idle';
-  $('playerName').textContent = s.name;
+  setLabel($('playerName'), s.name);
   $('playerSub').textContent = s.country || 'Unknown';
   const genreEl = $('playerGenre');
   if (genreEl) genreEl.textContent = genreLabel(s.genre) || '';
@@ -660,23 +708,60 @@ function updatePlayerUI() {
   $('playerSave').setAttribute('aria-pressed', String(saved));
   $('playerSave').setAttribute('aria-label', saved ? 'Remove from saved' : 'Save station');
 
-  ensureViz();
+  ensurePlayerEffects(s, saved);
   syncMapPadding();
 }
 
-function ensureViz() {
-  const canvas = $('viz');
-  if (!canvas) return;
-  if (!viz) {
-    viz = new SignalViz(canvas);
-    if (player) {
-      viz.setActive(player.status === 'playing' || player.status === 'loading');
-      viz.setLevel(player.status === 'playing' ? 0.6 : 0);
-    }
+/* The player bar is where most of the paper set lives: the connection fire, the
+   save badge, the volume dial and the tape under the station name. They are
+   mounted once, on first use, so a session that never tunes anything pays for
+   none of them. */
+function ensurePlayerEffects(station, saved) {
+  const el = $('player');
+  if (!el) return;
+  if (!fx.signal) {
+    fx.mountSignal($('playerSignal'), { mode: connectionMode });
+    fx.mountSave($('playerSave'), {
+      checked: saved,
+      onChange: (next) => {
+        if (!player || !player.station) return;
+        if (next !== state.saved.has(player.station.id)) toggleSave(player.station.id);
+      }
+    });
+    fx.mountKnob($('volumeKnob'), {
+      value: state.volume,
+      onChange: (value) => setVolume(value)
+    });
+    fx.mountHighlight('playerName', $('playerName'), { active: true });
+    lastStationFxId = String(station.id);
   } else {
-    viz.resize();
-    viz.draw();
+    fx.setSignal(connectionMode);
+    if (typeof fx.signal.resize === 'function') fx.signal.resize();
+    fx.setSaved(saved);
+    if (lastStationFxId !== String(station.id)) {
+      lastStationFxId = String(station.id);
+      fx.replayHighlight('playerName');
+    }
   }
+  fx.pauseSignal(false);
+}
+
+let connectionMode = 'fair';
+let lastStationFxId = '';
+
+/* Everything that is not tied to the player bar: search tuner, map flare and
+   the editorial tape under the panel title. */
+function mountEffects() {
+  fx.mountTuning($('searchFx'));
+  fx.mountFlare($('flare'));
+  fx.mountHighlight('panelTitle', $('panelTitle'), { active: state.panel !== 'closed' });
+}
+
+function observeConnection() {
+  fx.watchConnection((mode) => {
+    connectionMode = mode;
+    if (fx.signal) fx.setSignal(mode);
+  });
 }
 
 /* ---------------- search ---------------- */
@@ -688,6 +773,7 @@ function closeSearch() {
   $('search').setAttribute('aria-expanded', 'false');
   state.searchIndex = -1;
   state.searchResults = [];
+  if (!document.activeElement || document.activeElement.id !== 'search') fx.setTuningActive(false);
 }
 
 function runSearch() {
@@ -722,6 +808,9 @@ function moveSearch(delta) {
   if (!buttons.length) return;
   state.searchIndex = (state.searchIndex + delta + buttons.length) % buttons.length;
   buttons.forEach((b, i) => b.setAttribute('aria-selected', String(i === state.searchIndex)));
+  /* The paper tuner's scan head follows the highlighted result. */
+  if (buttons.length > 1) fx.tuneTo(state.searchIndex / (buttons.length - 1));
+  else fx.tuneTo(0.5);
   const active = buttons[state.searchIndex];
   if (active) {
     active.scrollIntoView({ block: 'nearest' });
@@ -767,6 +856,7 @@ function toggleSave(id) {
     const saved = state.saved.has(player.station.id);
     $('playerSave').setAttribute('aria-pressed', String(saved));
     $('playerSave').setAttribute('aria-label', saved ? 'Remove from saved' : 'Save station');
+    if (player.station.id === id) fx.setSaved(saved);
   }
   if (state.panel === 'detail') {
     const btn = document.querySelector('.detail__save');
@@ -780,11 +870,21 @@ function toggleSave(id) {
   toast(state.saved.has(id) ? 'Saved to your stations' : 'Removed from saved');
 }
 
+function setVolume(value) {
+  state.volume = Math.max(0, Math.min(1, Number(value) || 0));
+  if (player) {
+    player.setVolume(state.volume);
+    if (state.volume > 0) player.setMuted(false);
+  }
+  store.set('groundwave.volume', state.volume);
+  syncVolumeUI();
+}
+
 function syncVolumeUI() {
   const slider = $('volume');
   const pct = Math.round(state.volume * 100);
-  slider.value = String(pct);
-  slider.style.setProperty('--fill', pct + '%');
+  if (slider) slider.value = String(pct);
+  fx.setKnobValue(state.volume);
   const muted = state.volume === 0 || (player && player.muted);
   const muteBtn = $('muteBtn');
   muteBtn.classList.toggle('is-muted', muted);
@@ -839,8 +939,27 @@ function writeHash(id) {
 
 function bindPaperPresses() {
   const selector = '.tbtn, .mapbtn, .chip, .row, .result, .detail__play, .detail__save, .detail__back, .iconbtn, .pbtn, .search__clear';
+  const kindFor = (el) => {
+    if (el.classList.contains('pbtn')) return 'transport';
+    if (el.classList.contains('chip')) return 'chip';
+    if (el.classList.contains('row') || el.classList.contains('result')) return 'row';
+    return 'control';
+  };
+  /* Press ripples are one shared WebGL canvas that hops into the control that
+     was pressed. `pointerdown` gives the ripple the finger position while it is
+     still under the thumb; keyboard activation (detail === 0) lands dead
+     centre. */
+  document.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const control = event.target.closest(selector);
+    if (!control || control.disabled) return;
+    fx.press(control, event, kindFor(control));
+  }, true);
+  /* Fallback: the DOM ripple only runs when the WebGL layer could not take the
+     press (no WebGL, reduced motion, or a failed context). */
   document.addEventListener('click', (event) => {
     if (event.detail === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (fx.presses) return;
     const control = event.target.closest(selector);
     if (!control || control.disabled) return;
 
@@ -902,16 +1021,11 @@ function bindUI() {
   $('playBtn').addEventListener('click', togglePlay);
   $('prevBtn').addEventListener('click', () => step(-1));
   $('nextBtn').addEventListener('click', () => step(1));
-  $('playerSave').addEventListener('click', () => {
-    if (player && player.station) toggleSave(player.station.id);
-  });
+  /* #playerSave has no click handler on purpose: the paper checkmark badge
+     binds its own pointer events and reports through fx.save's onChange. */
 
   $('volume').addEventListener('input', (e) => {
-    state.volume = Number(e.target.value) / 100;
-    player.setVolume(state.volume);
-    if (state.volume > 0) player.setMuted(false);
-    store.set('groundwave.volume', state.volume);
-    syncVolumeUI();
+    setVolume(Number(e.target.value) / 100);
   });
   $('muteBtn').addEventListener('click', () => {
     const willMute = !(player.muted || state.volume === 0);
@@ -939,8 +1053,16 @@ function bindUI() {
   });
 
   const input = $('search');
+  const wakeTuner = () => fx.setTuningActive(true);
   input.addEventListener('input', debounce(runSearch, 130));
-  input.addEventListener('focus', () => { if (input.value.trim().length > 1) runSearch(); });
+  input.addEventListener('input', wakeTuner);
+  input.addEventListener('focus', () => {
+    fx.setTuningActive(true);
+    if (input.value.trim().length > 1) runSearch();
+  });
+  input.addEventListener('blur', () => {
+    if ($('searchResults').hidden) fx.setTuningActive(false);
+  });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); moveSearch(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); moveSearch(-1); }
@@ -968,6 +1090,7 @@ function bindUI() {
   $('searchResults').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-station]');
     if (!btn) return;
+    fx.pingSearch();
     selectStation(Number(btn.dataset.station), { source: 'search' });
     input.value = '';
     $('searchClear').hidden = true;
@@ -1001,15 +1124,15 @@ function bindUI() {
     syncMapPadding();
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
-      if (viz) viz.resize();
       if (liquid) liquid.resize();
+      if (fx.signal && fx.signal.resize) fx.signal.resize();
+      if (fx.knob && fx.knob.resize) fx.knob.resize();
     }, 180);
   });
   window.addEventListener('orientationchange', () => {
     setTimeout(() => {
       map.resize();
       syncMapPadding();
-      if (viz) viz.resize();
       if (liquid) liquid.resize();
     }, 320);
   });
@@ -1031,11 +1154,12 @@ if (window.location.search.includes('debug')) {
     get map() { return map; },
     get player() { return player; },
     get liquid() { return liquid; },
+    get fx() { return fx; },
     state
   };
 }
 
 window.addEventListener('beforeunload', () => {
-  if (viz) viz.destroy();
+  fx.destroy();
   if (liquid) liquid.destroy();
 });

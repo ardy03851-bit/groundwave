@@ -1359,3 +1359,170 @@ a:hover { text-decoration-color: var(--ink); }
     bottom: calc(var(--bar-h) + 6px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* ---------------- paper effect surfaces ---------------- */
+
+/* Press ripples are painted by one shared WebGL canvas that hops into whichever
+   control was pressed. Isolation keeps its z-index:-1 above the control's own
+   paper but below the label; overflow stays visible so the ripple can spill. */
+.has-fx-press {
+  position: relative;
+  isolation: isolate;
+}
+.fx-press-canvas { pointer-events: none; }
+
+/* Search: a paper tuner scans behind the field while it is in use. */
+.search {
+  position: relative;
+  isolation: isolate;
+}
+.search__fx {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 320ms var(--ease);
+}
+/* Only the field's own controls sit above the tuner. `.results` is positioned
+   by its own rule and must keep `position: absolute`. */
+.search.is-tuned .search__fx { opacity: 0.55; }
+.search__icon,
+.search__input,
+.search__clear {
+  position: relative;
+  z-index: 1;
+}
+
+/* Player: the signal mark is the connection fire, not a meter. */
+.player__signal {
+  position: relative;
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+}
+.player__signal canvas { display: block; }
+.player__save { position: relative; }
+.player__save.has-fx-badge > svg { opacity: 0; }
+
+/* Volume: a paper dial with the native range kept for keyboard and AT. */
+.volume { position: relative; }
+.volume__knob {
+  position: relative;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  touch-action: none;
+}
+.volume__knob canvas { display: block; }
+.volume__slider {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.volume:focus-within .volume__knob {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* Map: a short paper flare at the transmitter that was just tuned. */
+.flare {
+  position: fixed;
+  z-index: 3;
+  width: 132px;
+  height: 150px;
+  margin-left: -66px;
+  margin-top: -126px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 240ms var(--ease);
+}
+.flare.is-lit { opacity: 1; }
+
+/* Text highlight: the tape sits behind the words, so the words stay ink. */
+.panel__title { position: relative; z-index: 0; }
+.player__name {
+  position: relative;
+  z-index: 0;
+  display: inline-block;
+  max-width: 100%;
+}
+
+/* ---------------- loader: text higher, mark bigger ---------------- */
+
+.loader__inner { top: -22px; }
+.loader__brand {
+  width: 112px;
+  height: 112px;
+  margin: 0 auto 12px;
+}
+/* With the shader curtain live, the cut-paper bay *is* the progress rule: the
+   DOM bar keeps its box (and its ARIA role) but hands over its pixels. */
+.loader.has-curtain .loader__bar {
+  height: 5px;
+  margin-top: -1px;
+  background: transparent;
+}
+.loader.has-curtain .loader__bar span { opacity: 0; }
+.loader.is-completing.has-curtain .loader__bar { animation: none; }
+
+@media (max-width: 1180px) {
+  .player__signal { width: 46px; height: 46px; }
+}
+@media (max-width: 1024px) {
+  .player__signal { width: 42px; height: 42px; }
+}
+@media (max-width: 900px) {
+  .player__signal { display: none; }
+  .volume__knob { width: 36px; height: 36px; }
+}
+@media (max-width: 420px) {
+  .loader__brand { width: 96px; height: 96px; }
+  .loader__inner { top: -14px; }
+  .volume__knob { width: 34px; height: 34px; }
+}
+
+/* Printed fallback for the connection mark when WebGL is unavailable: four
+   paper bars that darken with the measured link quality. */
+.player__signal.is-static::before,
+.player__signal.is-static::after {
+  content: '';
+  position: absolute;
+  bottom: 12px;
+  width: 5px;
+  border-radius: 1px;
+  background: var(--rule-2);
+}
+.player__signal.is-static::before { left: 18px; height: 14px; }
+.player__signal.is-static::after { left: 27px; height: 22px; }
+.player__signal.is-static[data-level='0']::before,
+.player__signal.is-static[data-level='0']::after { background: var(--rule); }
+.player__signal.is-static[data-level='1']::before { background: var(--accent); }
+.player__signal.is-static[data-level='2']::before,
+.player__signal.is-static[data-level='2']::after { background: var(--accent); }
+.player__signal.is-static[data-level='3']::before,
+.player__signal.is-static[data-level='4']::before { background: var(--ink); }
+.player__signal.is-static[data-level='3']::after,
+.player__signal.is-static[data-level='4']::after { background: var(--accent); }
+
+/* No WebGL: hand the volume back to the real range input. */
+.volume.no-knob .volume__knob { display: none; }
+.volume.no-knob .volume__slider {
+  position: static;
+  width: 76px;
+  height: 16px;
+  clip-path: none;
+  overflow: visible;
+  opacity: 1;
+  pointer-events: auto;
+}

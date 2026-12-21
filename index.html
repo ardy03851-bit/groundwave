@@ -23,9 +23,11 @@
   <div class="map" id="map" role="application" aria-label="World map of live radio stations. Drag to pan, pinch or use the controls to zoom."></div>
 
   <canvas class="liquid" id="liquid" aria-hidden="true"></canvas>
+  <div class="flare" id="flare" aria-hidden="true"></div>
 
   <header class="topbar">
     <div class="search" id="searchWrap">
+      <div class="search__fx" id="searchFx" aria-hidden="true"></div>
       <i data-lucide="search" class="search__icon" aria-hidden="true"></i>
       <input id="search" class="search__input" type="search" placeholder="Search stations, cities, genres" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Search stations, cities or genres" aria-controls="searchResults" aria-expanded="false">
       <button class="search__clear" id="searchClear" type="button" aria-label="Clear search" hidden>
@@ -79,7 +81,7 @@
         <p class="player__sub"><span class="statusdot" id="playerDot"></span><span id="playerStatus">Idle</span><span class="player__sep">·</span><span id="playerSub">Tap a signal on the map</span><span class="player__sep player__sep--genre" aria-hidden="true">·</span><span class="player__genre" id="playerGenre"></span></p>
       </div>
       <button class="iconbtn player__save" id="playerSave" type="button" aria-label="Save station" aria-pressed="false">
-        <i data-lucide="bookmark" aria-hidden="true"></i>
+        <i data-lucide="bookmark" class="player__save-glyph" aria-hidden="true"></i>
       </button>
     </div>
 
@@ -94,12 +96,13 @@
     </div>
 
     <div class="player__right">
-      <canvas class="player__drop" id="viz" aria-hidden="true"></canvas>
+      <div class="player__signal" id="playerSignal"></div>
       <div class="volume">
         <button class="iconbtn iconbtn--sm" id="muteBtn" type="button" aria-label="Mute">
           <i data-lucide="volume-2" class="i-vol" aria-hidden="true"></i>
           <i data-lucide="volume-x" class="i-muted" aria-hidden="true"></i>
         </button>
+        <div class="volume__knob" id="volumeKnob" aria-hidden="true"></div>
         <input class="volume__slider" id="volume" type="range" min="0" max="100" value="80" aria-label="Volume">
       </div>
     </div>
@@ -140,6 +143,13 @@
 <script src="assets/vendor/lucide.js"></script>
 <script src="assets/js/paper-loader-transition.js"></script>
 <script src="assets/js/paper-radio-fire-logo.js"></script>
+<script src="assets/js/fx/paper-press.js"></script>
+<script src="assets/js/fx/paper-tuning.js"></script>
+<script src="assets/js/fx/paper-checkmark.js"></script>
+<script src="assets/js/fx/paper-knob.js"></script>
+<script src="assets/js/fx/paper-connection-fire.js"></script>
+<script src="assets/js/fx/paper-highlight.js"></script>
+<script src="assets/js/fx/paper-flare.js"></script>
 <script type="module" src="assets/js/app.js"></script>
 </body>
 </html>
