@@ -31,9 +31,7 @@ export class StationMap {
       attributionControl: false,
       renderWorldCopies: true,
       fadeDuration: 180,
-      logoPosition: 'bottom-left',
-      // keep the drawing buffer so overlays never expose a blank canvas
-      preserveDrawingBuffer: true
+      logoPosition: 'bottom-left'
     });
     this.map.touchZoomRotate.disableRotation();
     this.map.keyboard.disableRotation();
@@ -169,7 +167,7 @@ export class StationMap {
         map.easeTo({
           center: feature.geometry.coordinates,
           zoom: Math.min(Number(zoom) + 0.25, 12.5),
-          duration: 640
+          duration: this.reduced ? 0 : 640
         });
       };
       try {
@@ -250,7 +248,7 @@ export class StationMap {
     this.map.easeTo({
       center: [station.lon, station.lat],
       zoom,
-      duration: opts.duration ?? 900,
+      duration: this.reduced ? 0 : (opts.duration ?? 900),
       padding: opts.padding || { top: 0, bottom: 0, left: 0, right: 0 }
     });
   }
@@ -260,14 +258,14 @@ export class StationMap {
       [[-168, -54], [178, 71]],
       {
         padding: { top: 104, bottom: 118, left: 32, right: 32 },
-        duration: animate ? 900 : 0,
+        duration: animate && !this.reduced ? 900 : 0,
         maxZoom: 2.2
       }
     );
   }
 
-  zoomIn() { this.map.zoomIn({ duration: 320 }); }
-  zoomOut() { this.map.zoomOut({ duration: 320 }); }
+  zoomIn() { this.map.zoomIn({ duration: this.reduced ? 0 : 320 }); }
+  zoomOut() { this.map.zoomOut({ duration: this.reduced ? 0 : 320 }); }
 
   getBoundsStations(fn) {
     const b = this.map.getBounds();
@@ -282,7 +280,7 @@ export class StationMap {
           this.map.easeTo({
             center: [pos.coords.longitude, pos.coords.latitude],
             zoom: Math.max(6, this.map.getZoom()),
-            duration: 1100
+            duration: this.reduced ? 0 : 1100
           });
           resolve(pos);
         },

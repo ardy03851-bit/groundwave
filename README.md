@@ -10,8 +10,8 @@ affordances.
 
 The interface is set like a printed atlas: warm paper, hairline rules, small monospaced
 annotations, and a single burnt-red accent reserved for the station you are listening to.
-No glass, no glow, no gradients — the map is the picture and everything else is
-lettering around it.
+The map is the picture and everything else is lettering around it. Small, clean press
+ripples make controls feel tactile without adding grain, glow, or heavyweight effects.
 
 Station marks are ink dots with a paper hairline; clusters are ink discs carrying a
 numeral. Selecting a station drops a red core with a thin paper ring.
@@ -39,12 +39,14 @@ Three layers of GPU rendering:
    labels, and station geometry rendered as native GL layers rather than DOM markers.
 2. **Signal layer** — a full-screen canvas above the map, drawn only while a transmission
    is marking itself. Choosing a station sends a short cluster of hairline rings outward
-   from its transmitter; each ring slows as it spends itself and dies out. The rings are
-   ink hairlines carrying a faint chromatic fringe, so they read as a survey instrument
+   from its transmitter; each ring slows as it spends itself and dies out. The rings use
+   a restrained burnt-red ink tone and fine edges, so they read as a survey instrument
    rather than a glow. They return softly every few seconds while the station is on air.
    Nothing is drawn when the map is idle, and the whole layer is one shader pass.
-3. **Signal droplet** — the player bar holds a small liquid volume. It breathes, ripples
-   with the playback level, and carries a prismatic rim at 54px.
+3. **On-air mark** — the player bar carries a small, matte radio seal: cream broadcast
+   arcs on an ink disc with the station accent at its core. Its restrained cadence is
+   smooth at the display refresh rate and only animates while connecting or playing;
+   there is no grain, shimmer, or idle render loop.
 
 All three respect `prefers-reduced-motion`, and none of them respond to a finger dragged
 across the map.

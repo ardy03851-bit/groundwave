@@ -44,17 +44,34 @@ function normaliseName(s) {
     .trim();
 }
 
+async function fetchJSON(path, timeoutMs = 20000, attempts = 2) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(path, { signal: controller.signal, cache: 'force-cache' });
+      if (!response.ok) throw new Error(`${path} returned ${response.status}`);
+      return await response.json();
+    } catch (err) {
+      lastError = err;
+      if (attempt + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, 350));
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  throw new Error(`Could not load ${path}: ${lastError && lastError.message ? lastError.message : 'network error'}`);
+}
+
 export async function loadData(onProgress = () => {}) {
   onProgress(0.08, 'Contacting the station index');
-  const [stationRes, countryRes] = await Promise.all([
-    fetch('data/stations.json'),
-    fetch('data/countries.json')
+  // Country labels are useful but not required for startup. Let the atlas open
+  // with station codes if this small secondary index is temporarily unavailable.
+  const [rawStations, rawCountries] = await Promise.all([
+    fetchJSON('data/stations.json'),
+    fetchJSON('data/countries.json', 5000, 1).catch(() => ({}))
   ]);
-  if (!stationRes.ok) throw new Error('Station index unavailable');
-  if (!countryRes.ok) throw new Error('Country index unavailable');
   onProgress(0.45, 'Reading the airwaves');
-  const rawStations = await stationRes.json();
-  const rawCountries = await countryRes.json();
   onProgress(0.7, 'Plotting transmitters');
 
   Object.assign(countries, rawCountries);
@@ -101,7 +118,9 @@ export function toGeoJSON() {
     features[i] = {
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
-      properties: { id: s.id, g: s.genre, nm: s.name, cc: s.cc, v: s.votes }
+      // Keep map payloads lean; station names and stream metadata stay in the
+      // local station index and are only materialized in the UI when selected.
+      properties: { id: s.id, g: s.genre }
     };
   }
   return { type: 'FeatureCollection', features };

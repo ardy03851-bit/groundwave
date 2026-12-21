@@ -108,11 +108,14 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <div class="loader" id="loader">
+  <div class="loader" id="loader" role="status" aria-live="polite">
     <div class="loader__inner">
+      <div class="loader__seal" aria-hidden="true"><span></span><i></i></div>
       <p class="loader__name">Groundwave</p>
+      <p class="loader__strap">A live radio atlas</p>
       <p class="loader__status" id="loaderStatus">Surveying the planet</p>
       <div class="loader__bar"><span id="loaderBar"></span></div>
+      <span class="loader__foot">WORLDWIDE · LIVE TRANSMISSIONS</span>
     </div>
   </div>
 
