@@ -125,6 +125,18 @@ try {
     </div>
   </section>
 
+  <div class="videostage" id="videoStage" hidden aria-label="Live video">
+    <video class="videostage__el" id="videoEl" playsinline webkit-playsinline preload="none"></video>
+    <div class="videostage__bar">
+      <span class="videostage__live"><span class="videostage__dot" aria-hidden="true"></span>Live</span>
+      <span class="videostage__name" id="videoName"></span>
+      <span class="videostage__meta" id="videoMeta"></span>
+      <button class="videostage__close" id="videoClose" type="button" aria-label="Close live video">
+        <i data-lucide="x" aria-hidden="true"></i>
+      </button>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <div class="loader" id="loader" role="status" aria-live="polite">
@@ -172,6 +184,7 @@ try {
 <script src="assets/js/fx/paper-cutscene.js"></script>
 <script src="assets/js/fx/paper-media-deck.js"></script>
 <script src="assets/js/fx/paper-beacon.js"></script>
+<script src="assets/js/fx/paper-field-fire.js"></script>
 <script type="module" src="assets/js/app.js"></script>
 </body>
 </html>

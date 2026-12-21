@@ -35,6 +35,47 @@ export function genreCount(id) {
   return genreCounts[id] || 0;
 }
 
+/* Which streams might carry a picture.
+
+   The directory is a radio directory, so almost nothing here is video. What it
+   does contain is a small number of HLS manifests, DASH manifests, progressive
+   MP4/WebM files, Nullsoft video (NSV) streams and `.m3u` playlists that may
+   point at any of those. The extension is only a *hint*: the browser has to
+   confirm an actual video track before the atlas offers to play one (see
+   assets/js/video.js). Nothing is invented from a station's name or tags. */
+/* Which streams in this radio directory might carry a picture.
+   The list is deliberately short. `.nsv` is excluded even though it looks like
+   a video extension: in Shoutcast and SAM Broadcaster a mount called
+   `stream.nsv` is an ordinary audio mount, and twenty of them here would
+   otherwise turn a promise of video into twenty apologies. Only a real
+   `<video>` metadata probe is allowed to confirm a picture. */
+const VIDEO_EXT = {
+  m3u8: 'hls',
+  mpd: 'dash',
+  mp4: 'file',
+  m4v: 'file',
+  webm: 'file',
+  ogv: 'file',
+  m3u: 'playlist'
+};
+
+/* Rank what a probe is most likely to be able to draw: a progressive file is
+   the surest bet, an HLS manifest the next, and a bare `.m3u` playlist has to
+   be read before anything is known about it. */
+const VIDEO_RANK = { file: 0, hls: 1, dash: 2, playlist: 3 };
+
+export function videoKind(url) {
+  const path = String(url || '').split('?')[0].split('#')[0];
+  const tail = path.slice(path.lastIndexOf('/') + 1);
+  const dot = tail.lastIndexOf('.');
+  if (dot < 0) return null;
+  return VIDEO_EXT[tail.slice(dot + 1).toLowerCase()] || null;
+}
+
+export function videoRank(kind) {
+  return kind in VIDEO_RANK ? VIDEO_RANK[kind] : 9;
+}
+
 function normaliseName(s) {
   return s
     .toLowerCase()
@@ -99,10 +140,12 @@ export async function loadData(onProgress = () => {}) {
     const tags = r[7] ? String(r[7]).split(',').filter(Boolean) : [];
     const genre = r[8] || 'other';
     const name = String(r[0]);
+    const url = 'https://' + String(r[1]).replace(/^https?:\/\//, '');
     const st = {
       id: stations.length,
       name,
-      url: 'https://' + String(r[1]).replace(/^https?:\/\//, ''),
+      url,
+      video: videoKind(url),
       cc: r[2],
       country,
       lat,
@@ -133,7 +176,7 @@ function stationFeature(station) {
     geometry: { type: 'Point', coordinates: [station.lon, station.lat] },
     // Keep map payloads lean; station names and stream metadata stay in the
     // local station index and are only materialized in the UI when selected.
-    properties: { id: station.id, g: station.genre }
+    properties: { id: station.id, g: station.genre, v: station.video ? 1 : 0 }
   };
 }
 
@@ -158,6 +201,13 @@ export async function toGeoJSONAsync(onProgress = () => {}, batchSize = 900) {
     }
   }
   return { type: 'FeatureCollection', features };
+}
+
+/* Stations the atlas will offer a picture for, most-listened first. */
+export function videoStations() {
+  return stations
+    .filter((s) => s.video)
+    .sort((a, b) => videoRank(a.video) - videoRank(b.video) || b.votes - a.votes);
 }
 
 export function searchStations(query, limit = 40) {
@@ -204,7 +254,11 @@ export function stationsInBounds(bounds, limit = 80, genre = 'all') {
   for (let i = 0; i < stations.length; i++) {
     const s = stations[i];
     if (s.lat < south || s.lat > north) continue;
-    if (filterGenre && s.genre !== genre) continue;
+    /* `video` is a lens, not a genre: the same bounds, filtered to the streams
+       that can carry a picture. */
+    if (genre === 'video') {
+      if (!s.video) continue;
+    } else if (filterGenre && s.genre !== genre) continue;
     if (wrap === 0) {
       out.push(s);
       continue;
@@ -213,7 +267,14 @@ export function stationsInBounds(bounds, limit = 80, genre = 'all') {
     if (lon < west) lon += 360;
     if (lon >= west && lon <= east) out.push(s);
   }
-  out.sort((a, b) => b.votes - a.votes);
+  /* In the video lens the surest pictures come first: a progressive file, then
+     a manifest, then a playlist that still has to be read. Elsewhere, ears
+     decide, and popularity is the only ordering that means anything. */
+  if (genre === 'video') {
+    out.sort((a, b) => videoRank(a.video) - videoRank(b.video) || b.votes - a.votes);
+  } else {
+    out.sort((a, b) => b.votes - a.votes);
+  }
   return { items: out.slice(0, limit), total: out.length };
 }
 

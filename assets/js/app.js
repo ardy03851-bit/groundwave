@@ -12,6 +12,7 @@ import { logoTile, installLogoFallback, hydrateLogos } from './logo.js';
 import {
   readSettings, applySettings, motionIsCalm, paperPaint
 } from './settings.js';
+import { LiveVideo, canPlayHls } from './video.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -246,6 +247,7 @@ async function boot() {
       const next = applySettings(readSettings());
       fx.reduced = motionIsCalm(next);
       fx.fireEnabled = next.fire !== false;
+      if (fx.fields && fx.fields.setPaused) fx.fields.setPaused(fx.reduced);
       applyPaperToMap();
     });
 
@@ -503,12 +505,14 @@ function rowHtml(s) {
   const playing = state.selectedId === s.id;
   const bits = [esc(s.country), genreLabel(s.genre)];
   if (s.bitrate) bits.push(s.bitrate + 'k');
+  /* A row for a stream that can carry a picture says so, in the same blue as
+     its dot on the map — the list is where most people meet these stations. */
   return `
-    <button class="row" type="button" data-station="${s.id}" aria-current="${playing}">
+    <button class="row${s.video ? ' row--video' : ''}" type="button" data-station="${s.id}" data-video="${s.video || ''}" aria-current="${playing}">
       ${logoTile(s, 'logo--row')}
       <span class="row__text">
         <span class="row__name">${esc(s.name)}</span>
-        <span class="row__meta">${bits.join(' · ')}</span>
+        <span class="row__meta">${bits.join(' · ')}${s.video ? '<span class="row__vdot" aria-label="live video"></span>' : ''}</span>
       </span>
       <span class="row__end" aria-hidden="true"><span class="row__dot"></span></span>
     </button>`;
@@ -552,6 +556,163 @@ function altStations(s, n = 3) {
   return out.slice(0, n).map((x) => x.o);
 }
 
+/* ---------------- live video ---------------- */
+
+/* Watching is: pause the radio (the picture carries its own sound), probe the
+   stream, and report back. Closing it puts the radio back exactly where it was. */
+async function toggleVideo() {
+  if (videoStateName === 'video' || videoStateName === 'buffering' || videoStateName === 'probing') {
+    closeVideo({ resume: true });
+    return;
+  }
+  const s = stations[state.selectedId];
+  if (!s || !s.video) return;
+  if (!videoStrongEnough()) {
+    toast('Video needs a stronger connection');
+    return;
+  }
+  const stage = $('videoStage');
+  const el = $('videoEl');
+  if (!stage || !el) return;
+  $('videoName').textContent = s.name;
+  $('videoMeta').textContent = 'Connecting…';
+  stage.hidden = false;
+  stage.classList.add('is-waiting');
+
+  if (player && player.isPlaying) {
+    videoRadioWasPlaying = true;
+    player.pause();
+  } else {
+    videoRadioWasPlaying = false;
+  }
+  videoStationId = s.id;
+  setVideoUI('probing');
+
+  const probed = await liveVideo.start(s, el);
+  if (probed === 'video') {
+    setVideoUI('video');
+    const started = await liveVideo.play();
+    if (!started) setVideoUI('blocked');
+    toast('Live from ' + s.name);
+    return;
+  }
+  /* Sound only, unsupported, blocked or dead: the radio comes straight back. */
+  setVideoUI(probed);
+  closeVideo({ resume: videoRadioWasPlaying });
+  if (probed === 'unsupported') toast('This browser cannot decode that video');
+  else if (probed === 'audio') toast('That stream carries sound only');
+  else if (probed === 'error') toast('The video did not answer');
+  else if (probed === 'blocked') toast('The video was refused');
+}
+
+function closeVideo({ resume = false } = {}) {
+  liveVideo.stop();
+  videoStateName = 'idle';
+  videoStationId = null;
+  const stage = $('videoStage');
+  if (stage) {
+    stage.hidden = true;
+    stage.classList.remove('is-live', 'is-waiting');
+  }
+  const block = document.querySelector('.video');
+  if (block) {
+    block.classList.remove('is-live', 'is-waiting', 'is-failed');
+    const btn = block.querySelector('[data-action="watch-video"]');
+    if (btn && !btn.disabled) btn.textContent = 'Watch live';
+    const hint = block.querySelector('.video__hint');
+    if (hint) hint.textContent = videoStrongEnough() ? 'Live video available' : 'Needs a stronger connection';
+  }
+  if (resume && videoRadioWasPlaying && player && player.station) {
+    player.resume();
+  }
+  videoRadioWasPlaying = false;
+}
+
+function setVideoUI(name) {
+  videoStateName = name;
+  const stage = $('videoStage');
+  if (stage) {
+    stage.classList.toggle('is-live', name === 'video');
+    stage.classList.toggle('is-waiting', name === 'probing' || name === 'buffering');
+    const meta = $('videoMeta');
+    if (meta) meta.textContent = VIDEO_LABEL[name] || '';
+  }
+  const block = document.querySelector('.video');
+  if (!block) return;
+  block.classList.toggle('is-live', name === 'video');
+  block.classList.toggle('is-waiting', name === 'probing' || name === 'buffering');
+  block.classList.toggle('is-failed', name === 'error' || name === 'audio' || name === 'unsupported' || name === 'blocked');
+  const btn = block.querySelector('[data-action="watch-video"]');
+  if (btn) btn.textContent = name === 'video' || name === 'probing' || name === 'buffering' ? 'Stop' : 'Watch live';
+  const hint = block.querySelector('.video__hint');
+  if (hint) hint.textContent = VIDEO_LABEL[name] || 'Live video available';
+}
+
+function onVideoState({ state, message }) {
+  videoStateName = state;
+  const meta = $('videoMeta');
+  if (meta && message) meta.textContent = message;
+  const block = document.querySelector('.video');
+  if (!block) return;
+  const hint = block.querySelector('.video__hint');
+  if (hint && message && (state === 'video' || state === 'probing')) hint.textContent = message;
+  if (state === 'video') {
+    block.classList.add('is-live');
+    block.classList.remove('is-waiting');
+  }
+  if (state === 'buffering') block.classList.add('is-waiting');
+  if (state === 'error' || state === 'audio' || state === 'unsupported') {
+    block.classList.add('is-failed');
+    block.classList.remove('is-waiting');
+  }
+}
+
+/* A weak link is not the moment for video: drop to the radio and say so. */
+function guardVideoOnConnection() {
+  if (videoStateName !== 'idle') {
+    if (!videoStrongEnough()) {
+      closeVideo({ resume: true });
+      toast('Connection dropped — back to audio');
+      return;
+    }
+    return;
+  }
+  /* Nothing playing, but an open panel still has to say whether the button
+     would work. */
+  const block = document.querySelector('.video');
+  if (!block) return;
+  const btn = block.querySelector('[data-action="watch-video"]');
+  const hint = block.querySelector('.video__hint');
+  const ready = videoStrongEnough();
+  if (btn) btn.disabled = !ready;
+  if (hint && hint.dataset.idle === '1') hint.textContent = ready ? 'Live video available' : 'Needs a stronger connection';
+}
+
+/* The live-video block only exists for streams that might carry a picture. The
+   button states the truth up front ("watch live"), and everything after the
+   click is reported by the prober rather than guessed here. */
+function videoBlock(s) {
+  if (!s.video) return '';
+  const ready = videoStrongEnough();
+  const live = videoStateName === 'video' && videoStationId === s.id;
+  const status = live
+    ? (liveVideo.message || 'Live')
+    : (ready ? 'Live video available' : 'Needs a stronger connection');
+  const hlsNote = s.video === 'hls' && !canPlayHls() ? ' · HLS not supported here' : '';
+  return `
+    <div class="video ${live ? 'is-live' : ''}" data-video-kind="${esc(s.video)}">
+      <div class="video__stage">
+        <div class="video__cover" data-video-cover>
+          <span class="video__tag"><span class="video__tagdot" aria-hidden="true"></span>Live video</span>
+          <span class="video__hint" data-idle="1">${esc(status)}${esc(hlsNote)}</span>
+          <button class="video__play" type="button" data-action="watch-video" ${ready ? '' : 'disabled'}>
+            ${live ? 'Stop' : 'Watch live'}
+          </button>
+        </div>
+      </div>
+    </div>`;
+}
+
 function renderDetail(body) {
   const s = stations[state.selectedId];
   if (!s) { openPanel('index'); return; }
@@ -575,6 +736,7 @@ function renderDetail(body) {
         <span class="tag tag--genre">${esc(genreLabel(s.genre))}</span>
         ${s.tags.slice(0, 4).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
       </div>
+      ${videoBlock(s)}
       <div class="detail__actions">
         <button class="detail__play ${playing ? 'is-playing' : ''}" type="button" data-action="toggle-play">
           <i data-lucide="play" class="i-play" aria-hidden="true"></i>
@@ -637,6 +799,10 @@ function renderInfo(body) {
         <div class="info__kbdrow"><span>Save this station</span><kbd>s</kbd></div>
         <div class="info__kbdrow"><span>Close panel</span><kbd>esc</kbd></div>
       </div>
+      <div class="section-label">The blue dots</div>
+      <div class="info__credits">
+        <p>A handful of stations carry a picture inside their stream — HLS, DASH or a plain MP4. Those transmitters are drawn in signal blue and above the ink dots, and the <em>Live video</em> chip finds them. Pick one and the panel offers a real preview: the atlas checks the stream for a video track before it promises anything, and puts the radio back if there is none.</p>
+      </div>
       <a class="info__link" href="customise.html">
         <span>Customise the atlas</span>
         <span class="info__link-arrow" aria-hidden="true">→</span>
@@ -655,6 +821,8 @@ function renderInfo(body) {
 function selectStation(id, opts = {}) {
   const s = stations[id];
   if (!s) return;
+  /* A picture belongs to the station it came from. */
+  if (videoStateName !== 'idle' && videoStationId !== s.id) closeVideo({ resume: true });
   const play = opts.play !== false;
   state.selectedId = id;
   map.setSelected(s);
@@ -870,6 +1038,28 @@ let connectionMode = 'fair';
 let lastStationFxId = '';
 let playerFxMounted = false;
 
+/* One video element, one prober: a station is either a picture or a sound, and
+   the atlas never plays both at once. */
+const liveVideo = new LiveVideo({ onState: onVideoState });
+const VIDEO_LABEL = {
+  idle: '',
+  probing: 'Looking for a picture…',
+  video: 'Live',
+  audio: 'Sound only',
+  buffering: 'Buffering…',
+  blocked: 'Tap to start',
+  unsupported: 'This browser cannot decode it',
+  error: 'The stream did not answer',
+  unavailable: 'Sound only'
+};
+let videoStateName = 'idle';
+let videoRadioWasPlaying = false;
+let videoStationId = null;
+
+function videoStrongEnough() {
+  return connectionMode === 'strong' || connectionMode === 'peak' || connectionMode === 'fair';
+}
+
 /* Everything that is not tied to the player bar: search tuner, map flare and
    the editorial tape under the panel title. */
 /* The map is painted by MapLibre, so the paper tint has to be pushed into the
@@ -881,12 +1071,14 @@ function applyPaperToMap() {
 
 function mountEffects() {
   fx.mountTuning($('searchFx'));
+  fx.mountFields();
   fx.mountHighlight('panelTitle', $('panelTitle'), { active: state.panel !== 'closed' });
 }
 
 function observeConnection() {
   fx.watchConnection((mode) => {
     connectionMode = mode;
+    guardVideoOnConnection();
     if (fx.signal) fx.setSignal(mode);
   });
 }
@@ -955,7 +1147,14 @@ function buildChips() {
     .sort((a, b) => genreCount(b.id) - genreCount(a.id))
     .map((g) => `<button class="chip" type="button" data-genre="${g.id}" aria-pressed="false">${esc(g.label)}<span class="chip__n">${fmt(genreCount(g.id))}</span></button>`)
     .join('');
-  wrap.innerHTML = all + rest;
+  const videoCount = stations.reduce((n, s) => n + (s.video ? 1 : 0), 0);
+  /* The one cool colour in the atlas gets a chip of its own: without a way to
+     ask for them, two dozen blue dots among twenty thousand would never be
+     found. */
+  const video = videoCount
+    ? `<button class="chip chip--video" type="button" data-genre="video" aria-pressed="false"><span class="chip__dot" aria-hidden="true"></span>Live video<span class="chip__n">${fmt(videoCount)}</span></button>`
+    : '';
+  wrap.innerHTML = all + video + rest;
 }
 
 function setGenre(genre) {
@@ -1141,9 +1340,12 @@ function bindUI() {
     if (kind === 'toggle-play') togglePlay();
     if (kind === 'save' && state.selectedId != null) toggleSave(state.selectedId);
     if (kind === 'shuffle') surprise();
+    if (kind === 'watch-video') toggleVideo();
   });
 
   $('panelClose').addEventListener('click', closePanel);
+  const stageClose = $('videoClose');
+  if (stageClose) stageClose.addEventListener('click', () => closeVideo({ resume: true }));
 
   $('btnBrowse').addEventListener('click', () => {
     if (state.panel === 'index') closePanel();
