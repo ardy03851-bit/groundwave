@@ -1865,12 +1865,28 @@ html[data-paper='dusk'] {
 .videostage__close:hover { background: rgba(244, 241, 231, 0.12); color: var(--paper-2); }
 .videostage__close svg { width: 15px; height: 15px; }
 
+/* On a phone the stage is a full-width band over the map, and the zoom stack
+   steps aside while a picture is up. */
 @media (max-width: 700px) {
   .videostage {
     left: var(--gutter);
     right: var(--gutter);
     width: auto;
-    bottom: calc(var(--bar-h) + 10px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--bar-h) + 12px + env(safe-area-inset-bottom, 0px));
+  }
+  body.has-video .mapcontrols {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms var(--ease);
+  }
+}
+
+/* On a desktop the panel owns the right edge, so the picture sits to the left
+   of it — over the map, never over the station you are reading about. */
+@media (min-width: 701px) {
+  .videostage { bottom: calc(var(--bar-h) + 44px + env(safe-area-inset-bottom, 0px)); }
+  .app.panel-open .videostage {
+    right: calc(var(--gutter) + var(--panel-w) + 14px + env(safe-area-inset-right, 0px));
   }
 }
 @media (prefers-reduced-motion: reduce) {

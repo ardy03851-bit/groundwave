@@ -593,6 +593,9 @@ async function toggleVideo() {
     setVideoUI('video');
     const started = await liveVideo.play();
     if (!started) setVideoUI('blocked');
+    /* On a phone the detail sheet covers the stage: put the picture where the
+       station was being read, or the press appears to do nothing. */
+    if (window.innerWidth <= 700 && state.panel !== 'closed') closePanel();
     toast('Live from ' + s.name);
     return;
   }
@@ -614,6 +617,7 @@ function closeVideo({ resume = false } = {}) {
     stage.hidden = true;
     stage.classList.remove('is-live', 'is-waiting');
   }
+  document.body.classList.remove('has-video');
   const block = document.querySelector('.video');
   if (block) {
     block.classList.remove('is-live', 'is-waiting', 'is-failed');
@@ -632,6 +636,7 @@ function setVideoUI(name) {
   videoStateName = name;
   const stage = $('videoStage');
   if (stage) {
+    document.body.classList.add('has-video');
     stage.classList.toggle('is-live', name === 'video');
     stage.classList.toggle('is-waiting', name === 'probing' || name === 'buffering');
     const meta = $('videoMeta');
