@@ -313,6 +313,12 @@ class WebGLPaperBeaconRings {
                 }
             }
 
+            /* Public, so the atlas can re-measure after the player bar appears
+               or a breakpoint resizes the dot. */
+            resize() {
+                this._resize();
+            }
+
             _resize() {
                 const rect = this.host.getBoundingClientRect();
                 const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);

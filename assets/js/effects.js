@@ -416,6 +416,16 @@ export class AtlasEffects {
   mountDeck(host, { playing = false, onToggle, onBack, onForward } = {}) {
     if (!host || this.reduced || this.deck) return null;
     this.deckHost = host;
+    /* The host only has a box once its wrapper is showing. Mounting a canvas
+       into a `display: none` parent gives it a 0×0 (or clamped) bitmap, and the
+       deck then renders its art at the wrong resolution until something else
+       happens to resize it — which is exactly the "the animation sometimes
+       doesn't draw" symptom. Show it first, then build. */
+    const wrap = host.closest('.transport');
+    if (wrap) {
+      wrap.classList.remove('no-deck');
+      wrap.classList.add('has-deck');
+    }
     this.deck = guard('transport deck', () => new window.WebGLPaperMediaDeck(host, {
       playing,
       maxDpr: 2,
@@ -430,12 +440,32 @@ export class AtlasEffects {
       }
       this.deck = null;
       if (host) host.classList.add('is-unavailable');
-      const wrap = host && host.closest('.transport');
-      if (wrap) wrap.classList.add('no-deck');
+      if (wrap) {
+        wrap.classList.remove('has-deck');
+        wrap.classList.add('no-deck');
+      }
       return null;
     }
     host.classList.add('has-deck');
     return this.deck;
+  }
+
+  /* Everything in the player bar that draws into a canvas needs a nudge after
+     the bar goes from hidden to shown: a host with no layout yet produces a
+     canvas with no pixels, and nothing tells the shader to try again. */
+  resizePlayer() {
+    const each = (fx) => {
+      if (!fx || typeof fx.resize !== 'function') return;
+      try { fx.resize(); } catch (err) { /* a lost context is not an error here */ }
+    };
+    each(this.deck);
+    each(this.signal);
+    each(this.knob);
+    each(this.beacon);
+    each(this.save);
+    /* The tape under the station name is measured from the text, and the text
+       changes size at every breakpoint. */
+    this.highlights.forEach(each);
   }
 
   /* Sync from the player without re-triggering its own callback. */

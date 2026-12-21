@@ -604,10 +604,17 @@
         this.clicks.fill(0);
         this.clickIndex = 0;
         el.classList.add('has-fx-press');
+        /* The canvas may have been pinned to the document by an interrupted
+           press; put it back where a control expects it. */
+        Object.assign(this.canvas.style, { position: 'absolute', zIndex: '-1', inset: 'auto' });
         el.appendChild(this.canvas);
       }
       this.resize();
       const rect = el.getBoundingClientRect();
+      /* Where the control stood at the moment it was pressed. If the list or
+         the sheet re-renders underneath the ring, this is where the ring
+         finishes instead of being thrown away with the old node. */
+      this.pressRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
       const width = Math.max(rect.width, 1);
       const height = Math.max(rect.height, 1);
       const hasPoint = typeof clientX === 'number' && typeof clientY === 'number';
@@ -617,10 +624,32 @@
       return true;
     }
 
+    /* The control was re-rendered under the ring. Pin the canvas to the
+       viewport where the control stood and let the sweep finish: the press
+       happened, so the paper should show it happening. */
+    _pinDetached() {
+      const rect = this.pressRect;
+      this.element = null;
+      if (!rect || !this.canvas) return;
+      const pad = this.options.overflowPad;
+      if (this.canvas.parentNode !== document.body) document.body.appendChild(this.canvas);
+      Object.assign(this.canvas.style, {
+        position: 'fixed',
+        left: (rect.left - pad) + 'px',
+        top: (rect.top - pad) + 'px',
+        width: (rect.width + pad * 2) + 'px',
+        height: (rect.height + pad * 2) + 'px',
+        zIndex: '45',
+        pointerEvents: 'none'
+      });
+    }
+
     /* Park the canvas out of the document once nothing is animating. */
     detach() {
       if (this.canvas.parentNode) this.canvas.parentNode.removeChild(this.canvas);
       this.element = null;
+      this.pressRect = null;
+      Object.assign(this.canvas.style, { position: 'absolute', zIndex: '-1', inset: 'auto', left: '', top: '', width: '', height: '' });
       this.clicks.fill(0);
     }
 
@@ -687,6 +716,7 @@
     }
 
     _getNormPos(clientX, clientY) {
+      if (!this.element) return { x: 0.5, y: 0.5 };
       const rect = this.element.getBoundingClientRect();
       return {
         x: Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(rect.width, 1))),
@@ -740,6 +770,10 @@
 
     _animate() {
       if (this.isDestroyed || !this.gl || !this.program) return;
+      /* A press that started inside a list which has since re-rendered keeps
+         its ring: it is moved out and finishes where the control was. */
+      if (this.element && !this.element.isConnected) this._pinDetached();
+      if (!this.element && !this.canvas.parentNode) return;
       const gl = this.gl;
       const now = (performance.now() - this.startTime) * 0.001;
       const spd = Math.max(this.options.speed, 0.35);
