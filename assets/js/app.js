@@ -978,9 +978,13 @@ function updatePlayerUI() {
   }
   $('playBtn').setAttribute('aria-label', status === 'playing' ? 'Pause station' : 'Play station');
 
-  /* One source of truth: the player status drives both shader states. */
+  /* One source of truth: the player status drives both shader states. The deck
+     shows the pause face while a stream is still loading, because that is what
+     the button does — pressing it again cancels. Reading `status === 'playing'`
+     here made the morph fall back to the play face for the whole handshake, so
+     the animation looked like it had not run. */
   fx.showDeck(true);
-  fx.setDeckPlaying(status === 'playing');
+  fx.setDeckPlaying(player.isPlaying);
   fx.setBeaconLive(status === 'playing');
 
   const saved = state.saved.has(s.id);
@@ -989,6 +993,14 @@ function updatePlayerUI() {
 
   ensurePlayerEffects(s, saved);
   syncMapPadding();
+  /* The bar has just become visible. One frame later it has a real box, and
+     every canvas in it can be sized for the bar it actually sits in. */
+  if (!playerBarSized) {
+    playerBarSized = true;
+    const measure = () => { if (fx.resizePlayer) fx.resizePlayer(); };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(measure));
+    else setTimeout(measure, 32);
+  }
 }
 
 /* The transport keys are one cut-paper deck — back, play/pause, forward — that
@@ -1063,6 +1075,7 @@ function ensurePlayerEffects(station, saved) {
 let connectionMode = 'fair';
 let lastStationFxId = '';
 let playerFxMounted = false;
+let playerBarSized = false;
 
 /* One video element, one prober: a station is either a picture or a sound, and
    the atlas never plays both at once. */
@@ -1518,10 +1531,7 @@ function bindUI() {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       if (liquid) liquid.resize();
-      if (fx.signal && fx.signal.resize) fx.signal.resize();
-      if (fx.knob && fx.knob.resize) fx.knob.resize();
-      if (fx.deck && fx.deck.resize) fx.deck.resize();
-      if (fx.beacon && fx.beacon.resize) fx.beacon.resize();
+      if (fx.resizePlayer) fx.resizePlayer();
     }, 180);
   });
   window.addEventListener('orientationchange', () => {

@@ -176,6 +176,7 @@ class WebGLPaperMediaDeck {
 
                 this._rafId = null;
                 this._lastTime = 0;
+                this._retries = 0;
                 this._destroyed = false;
                 this._paused = false;
 
@@ -401,6 +402,13 @@ class WebGLPaperMediaDeck {
                 this.host.addEventListener('keydown', this._onKeyDown);
             }
 
+            /* Public: the atlas calls this when the player bar is revealed or a
+               breakpoint moves the deck, so a canvas built before layout gets
+               its real pixel size without waiting for a window resize. */
+            resize() {
+                this._resize();
+            }
+
             _resize() {
                 const rect = this.host.getBoundingClientRect();
                 const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
@@ -412,6 +420,15 @@ class WebGLPaperMediaDeck {
                     if (this.useWebGL && this.gl) {
                         this.gl.viewport(0, 0, w, h);
                     }
+                }
+                /* No layout yet (hidden bar, font still loading, a sheet
+                   animating open): try once on the next frame and once after
+                   the bar has settled, then give up quietly. */
+                if (rect.width < 8 && this._retries < 6) {
+                    this._retries += 1;
+                    setTimeout(() => { if (!this._destroyed) this._resize(); }, this._retries < 3 ? 16 : 90);
+                } else {
+                    this._retries = 0;
                 }
             }
 

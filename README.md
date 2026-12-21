@@ -134,6 +134,30 @@ WebGL canvases are released after the reveal; a paper progress bar and static SV
 remain as graceful fallbacks, and the reveal always completes — a watchdog hands control
 back to the app even if the GPU drops a frame or loses its context.
 
+### Nothing is drawn into a box that does not exist yet
+
+A shader canvas inherits its bitmap size from the element it is mounted into, so a
+control that is still `display: none` — the transport before the first station, the volume
+dial on a phone, the deck inside a wrapper that has not been shown — gives the canvas no
+pixels, and the art is then drawn at the wrong scale until something happens to resize it.
+That is what "the animation sometimes doesn't run" looked like. Three rules keep it from
+happening:
+
+- **Show, then build.** The deck's wrapper is made visible before the deck is constructed,
+  and put back if the shader cannot start.
+- **Measure after layout.** Every canvas in the player bar is re-measured on the frame after
+  the bar is revealed and again after a breakpoint, through one `resizePlayer()` call that
+  reaches the deck, signal fire, dial, beacon, save badge and the tape under the station
+  name. The deck and the beacon gained the public `resize()` they were missing, and the deck
+  retries its own measurement for a few frames if its host still has no box.
+- **Read the player, not the label.** The deck shows its pause face while a stream is
+  *loading*, because that is what the button now does; reading `status === 'playing'` made
+  the morph snap back to a play triangle for the whole handshake.
+
+Press ripples survive their own control: a ring that lands on a list row which is then
+re-rendered is moved to a fixed-positioned canvas where the row stood and finishes there,
+instead of disappearing with the node it was attached to.
+
 ## Customising
 
 `customise.html` is a second page in the same paper: one column of cards over a slow,
