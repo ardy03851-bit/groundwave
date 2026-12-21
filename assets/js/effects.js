@@ -1,0 +1,330 @@
+/* Atlas effects — where the cut-paper WebGL set meets the interface.
+
+   Every effect lives in assets/js/fx/ as a stand-alone classic script that
+   exposes a `window.WebGLPaper*` class. This module is the only place that
+   knows which surface gets which effect, so the controller stays about the
+   atlas and not about shaders.
+
+   Placement map
+     presses        every pressable control (transport, chips, panel rows…)
+     tuning         the search field          — scans while you search
+     checkmark      the save button           — the badge *is* the button
+     knob           the volume dial           — circular paper controller
+     connection     the player's signal mark  — offline → peak
+     highlight      panel title + station name — tape sweeps in on change
+     flare          the map                   — paper fire at the transmitter
+
+   Every mount is defensive: a missing global, a lost context or a throw while
+   constructing leaves the plain DOM control exactly as it was. */
+
+import { ConnectionMonitor } from './connection.js';
+
+const PAPER = {
+  colorBack: [0.886, 0.863, 0.796],
+  colorOuter: [0.690, 0.263, 0.114],
+  colorMid: [0.788, 0.396, 0.180],
+  colorInner: [0.847, 0.820, 0.745],
+  colorCore: [0.957, 0.945, 0.906]
+};
+
+const SIGNAL_LABEL = {
+  offline: 'Offline',
+  weak: 'Weak signal',
+  fair: 'Fair signal',
+  strong: 'Strong signal',
+  peak: 'Peak signal'
+};
+
+/* Which press animation each kind of control gets. One canvas serves them all,
+   so the mode just changes between presses — never two animating at once. */
+const PRESS_MODE = {
+  transport: 'stamp',
+  chip: 'stamp',
+  control: 'ripple',
+  row: 'ripple'
+};
+
+function has(global, name) {
+  return typeof global[name] === 'function';
+}
+
+function guard(label, fn) {
+  try {
+    return fn();
+  } catch (err) {
+    console.warn(`Paper effect "${label}" unavailable`, err);
+    return null;
+  }
+}
+
+export class AtlasEffects {
+  constructor() {
+    this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.presses = null;
+    this.tuning = null;
+    this.tuningHost = null;
+    this.save = null;
+    this.knob = null;
+    this.signal = null;
+    this.signalHost = null;
+    this.flare = null;
+    this.flareHost = null;
+    this.flareTimer = null;
+    this.highlights = new Map();
+    this.connection = null;
+    this._pressUnavailable = false;
+  }
+
+  /* ---------------- press ripples ---------------- */
+
+  press(el, event, kind = 'control') {
+    if (!el || this.reduced || this._pressUnavailable) return false;
+    if (!this.presses) {
+      if (!has(window, 'WebGLPaperPressLayer')) {
+        this._pressUnavailable = true;
+        return false;
+      }
+      this.presses = guard('press layer', () => new window.WebGLPaperPressLayer({ ...PAPER }));
+      if (!this.presses || !this.presses.ready) {
+        this._pressUnavailable = true;
+        this.presses = null;
+        return false;
+      }
+    }
+    /* The ripple hugs the control: no bleed past the bar it sits in. */
+    if (this.presses.options) {
+      this.presses.options.mode = PRESS_MODE[kind] || 'ripple';
+      this.presses.options.overflowPad = Math.min(14, Math.max(6, el.offsetHeight * 0.22));
+    }
+    const x = event && typeof event.clientX === 'number' ? event.clientX : undefined;
+    const y = event && typeof event.clientY === 'number' ? event.clientY : undefined;
+    return this.presses.press(el, x, y) === true;
+  }
+
+  /* ---------------- search tuning ---------------- */
+
+  mountTuning(host) {
+    if (!host || this.reduced) return;
+    this.tuningHost = host;
+    this.tuning = guard('search tuner', () => new window.WebGLPaperRadioEffect(host, {
+      ...PAPER,
+      speed: 0.7,
+      shadowDepth: 0.7,
+      waveHeight: 0.62
+    }));
+    if (!this.tuning || !this.tuning.gl) {
+      this.tuning = null;
+      return;
+    }
+    if (this.tuning.setPaused) this.tuning.setPaused(true);
+  }
+
+  /* The tuner only burns frames while the field is in use. */
+  setTuningActive(active) {
+    if (!this.tuning) return;
+    const wrap = this.tuningHost
+      ? (this.tuningHost.closest('.search') || this.tuningHost)
+      : null;
+    if (wrap) wrap.classList.toggle('is-tuned', !!active);
+    if (this.tuning.setPaused) this.tuning.setPaused(!active);
+  }
+
+  /* Slide the scan head to the match the searcher is hovering. */
+  tuneTo(norm) {
+    if (!this.tuning || typeof this.tuning.setTuning !== 'function') return;
+    this.tuning.setTuning(Math.max(0, Math.min(1, norm)));
+  }
+
+  pingSearch() {
+    if (this.tuning && typeof this.tuning.triggerPing === 'function') {
+      this.tuning.triggerPing(0.5, 0.5);
+    }
+  }
+
+  /* ---------------- save badge ---------------- */
+
+  mountSave(button, { checked, onChange } = {}) {
+    if (!button) return;
+    this.save = guard('save badge', () => new window.WebGLPaperCheckmarkEffect(button, {
+      checked: !!checked,
+      hitTarget: button,
+      onChange: (next) => {
+        button.setAttribute('aria-pressed', String(!!next));
+        button.setAttribute('aria-label', next ? 'Remove from saved' : 'Save station');
+        if (typeof onChange === 'function') onChange(!!next);
+      }
+    }));
+    if (this.save) button.classList.add('has-fx-badge');
+  }
+
+  setSaved(checked) {
+    if (this.save && typeof this.save.setChecked === 'function') this.save.setChecked(!!checked);
+  }
+
+  /* ---------------- volume dial ---------------- */
+
+  mountKnob(host, { value = 0.8, onChange } = {}) {
+    if (!host) return;
+    this.knob = guard('volume dial', () => new window.WebGLPaperCircleController(host, {
+      value,
+      active: true,
+      onChange: (detail) => {
+        if (typeof onChange === 'function' && detail && typeof detail.value === 'number') {
+          onChange(detail.value);
+        }
+      }
+    }));
+    if (!this.knob || !this.knob.gl) {
+      /* No shader means no dial, and a dial you cannot drag is worse than the
+         plain slider: hand the volume straight back to the range input. */
+      this.knob = null;
+      host.classList.add('is-unavailable');
+      const wrap = host.closest('.volume');
+      if (wrap) wrap.classList.add('no-knob');
+      return;
+    }
+    host.classList.add('has-fx-knob');
+  }
+
+  setKnobValue(value) {
+    if (this.knob && typeof this.knob.setValue === 'function') this.knob.setValue(value);
+  }
+
+  /* ---------------- connection fire ---------------- */
+
+  mountSignal(host, { mode = 'fair' } = {}) {
+    if (!host) return;
+    this.signalHost = host;
+    this.signal = guard('connection fire', () => new window.WebGLPaperConnectionFire(host, { mode }));
+    if (!this.signal || !this.signal.gl || !this.signal.getMode) {
+      this.signal = null;
+      /* No shader: the bar keeps a plain printed signal mark instead of a hole. */
+      host.classList.add('is-static');
+    }
+    this.labelSignal(SIGNAL_LABEL[mode] || 'Signal');
+  }
+
+  labelSignal(text) {
+    const host = this.signalHost;
+    if (!host) return;
+    host.setAttribute('role', 'img');
+    host.setAttribute('aria-label', `Connection: ${text}`);
+    host.title = `Connection: ${text}`;
+  }
+
+  setSignal(mode) {
+    if (this.signal && typeof this.signal.setMode === 'function') this.signal.setMode(mode);
+    if (this.signalHost) this.signalHost.dataset.level = String(Math.max(0, ['offline', 'weak', 'fair', 'strong', 'peak'].indexOf(mode)));
+    this.labelSignal(SIGNAL_LABEL[mode] || mode);
+  }
+
+  pauseSignal(paused) {
+    if (this.signal && typeof this.signal.setPaused === 'function') this.signal.setPaused(!!paused);
+  }
+
+  /* One monitor for the whole app; app.js passes the player status through. */
+  watchConnection(onMode) {
+    if (this.connection) return this.connection;
+    this.connection = new ConnectionMonitor({ onChange: (mode) => onMode(mode) });
+    return this.connection;
+  }
+
+  sampleConnection(bytes, ms) {
+    if (this.connection) this.connection.sampleLoad(bytes, ms);
+  }
+
+  noteStreamStatus(status) {
+    if (this.connection) this.connection.noteStream(status);
+  }
+
+  /* ---------------- text highlight ---------------- */
+
+  mountHighlight(key, el, { active = false } = {}) {
+    if (!el) return null;
+    const existing = this.highlights.get(key);
+    if (existing) return existing;
+    const fx = guard(`highlight:${key}`, () => new window.WebGLPaperTextHighlightEffect(el, {
+      active,
+      interactive: false
+    }));
+    if (fx) this.highlights.set(key, fx);
+    return fx;
+  }
+
+  replayHighlight(key) {
+    const fx = this.highlights.get(key);
+    if (!fx) return;
+    /* Text width changes with every station, so re-measure before the sweep. */
+    if (typeof fx.resize === 'function') fx.resize();
+    if (typeof fx.replay === 'function') fx.replay();
+  }
+
+  setHighlight(key, active) {
+    const fx = this.highlights.get(key);
+    if (fx && typeof fx.setActive === 'function') fx.setActive(!!active);
+  }
+
+  /* ---------------- map flare ---------------- */
+
+  mountFlare(host) {
+    if (!host || this.reduced) return;
+    this.flareHost = host;
+    /* A warm signal flare: the atlas never shows a pure yellow flame, but this
+       one only burns for a second and a half under the transmitter. */
+    this.flare = guard('map flare', () => new window.WebGLPaperFireEffect(host, {
+      colorSmoke: [0.415, 0.373, 0.290],
+      colorOuter: [0.690, 0.263, 0.114],
+      colorMid: [0.800, 0.365, 0.140],
+      colorInner: [0.937, 0.663, 0.318],
+      colorCore: [0.973, 0.949, 0.886],
+      stopMotionFps: 12
+    }));
+    if (!this.flare || !this.flare.gl) {
+      this.flare = null;
+      return;
+    }
+    if (this.flare.setPaused) this.flare.setPaused(true);
+  }
+
+  /* A paper flame goes up where the station sits on the atlas. */
+  flareAt(x, y) {
+    if (!this.flare || !this.flareHost) return;
+    this.flareHost.style.left = `${Math.round(x)}px`;
+    this.flareHost.style.top = `${Math.round(y)}px`;
+    this.flareHost.classList.add('is-lit');
+    if (this.flare.setPaused) this.flare.setPaused(false);
+    if (typeof this.flare.triggerGust === 'function') this.flare.triggerGust(0.5, 0.28);
+    clearTimeout(this.flareTimer);
+    this.flareTimer = setTimeout(() => {
+      if (!this.flareHost) return;
+      this.flareHost.classList.remove('is-lit');
+      if (this.flare && this.flare.setPaused) this.flare.setPaused(true);
+    }, 1500);
+  }
+
+  /* ---------------- lifecycle ---------------- */
+
+  destroy() {
+    clearTimeout(this.flareTimer);
+    const kill = (fx) => { if (fx && typeof fx.destroy === 'function') { try { fx.destroy(); } catch (err) { /* ignore */ } } };
+    kill(this.presses);
+    kill(this.tuning);
+    kill(this.save);
+    kill(this.knob);
+    kill(this.signal);
+    kill(this.flare);
+    this.highlights.forEach(kill);
+    this.highlights.clear();
+    if (this.connection) this.connection.destroy();
+    this.presses = null;
+    this.tuning = null;
+    this.save = null;
+    this.knob = null;
+    this.signal = null;
+    this.flare = null;
+    this.connection = null;
+    this.flareHost = null;
+    this.tuningHost = null;
+    this.signalHost = null;
+  }
+}

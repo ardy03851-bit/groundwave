@@ -1,9 +1,11 @@
 /* Signal layer — a transmission marks itself on the atlas.
 
-   One full-screen canvas above the map. When a station is tuned, a set of
-   concentric rings leaves that point and dies out; nothing else is drawn,
-   so the paper map stays clean. The rings are thin ink hairlines carrying a
-   faint chromatic fringe, closer to a survey instrument than a glow effect. */
+   One full-screen canvas above the map. When a station is tuned, a cut-paper
+   flare leaves that point: a soft paper wash, three die-cut rings carrying an
+   ink shadow and a paper highlight, a fan of survey ticks and a short core
+   flash. The recurring "still on air" pulse is the quiet version: rings only,
+   no ticks, no flash. Nothing is drawn while the flare dies out, so the paper
+   map stays clean and the GPU goes idle. */
 
 const VERT = `
 attribute vec2 a_pos;
@@ -20,47 +22,96 @@ uniform vec2 u_res;
 uniform float u_time;
 uniform vec4 u_rings[6];
 
-/* The house accent stays within the atlas's burnt-red ink palette. */
-vec3 fringe(float t) {
-  float variation = 0.5 + 0.5 * cos(6.28318 * t);
-  return mix(vec3(0.69, 0.263, 0.114), vec3(0.78, 0.34, 0.18), variation * 0.12);
+const float PI = 3.14159265;
+const float TAU = 6.28318531;
+
+/* Groundwave inks: signal red, warm ember, paper ivory, cool rule shadow. */
+const vec3 INK_ACCENT = vec3(0.690, 0.263, 0.114);
+const vec3 INK_EMBER  = vec3(0.788, 0.396, 0.180);
+const vec3 INK_PAPER  = vec3(0.957, 0.945, 0.906);
+const vec3 INK_SHADOW = vec3(0.365, 0.318, 0.239);
+
+void over(inout vec3 dst, inout float dstA, vec3 src, float srcA) {
+  float a = clamp(srcA, 0.0, 1.0);
+  dst = src * a + dst * (1.0 - a);
+  dstA = a + dstA * (1.0 - a);
 }
 
 void main() {
   vec2 px = v_uv * u_res;
-  vec3 acc = vec3(0.0);
-  float a = 0.0;
+  float unit = u_res.y;
+  float aa = 1.15 / unit;
+
+  vec3 col = vec3(0.0);
+  float alpha = 0.0;
 
   for (int i = 0; i < 6; i++) {
     vec4 rb = u_rings[i];
-    if (rb.w <= 0.001) continue;
+    if (abs(rb.w) <= 0.001) continue;
 
-    float age = (u_time - rb.z) / 2.4;
-    if (age < 0.0 || age > 1.0) continue;
+    float life = (u_time - rb.z) / 2.5;
+    if (life < 0.0 || life > 1.0) continue;
 
-    vec2 p = (px - rb.xy * u_res);
+    /* Sign of w carries the variant: negative = quiet "still on air" pulse. */
+    float strength = abs(rb.w);
+    float loud = step(0.0, rb.w);
+    float age = clamp(life, 0.0, 1.0);
+    float fade = pow(1.0 - age, 1.9);
+
+    vec2 anchor = rb.xy * u_res;
+    vec2 p = px - anchor;
     float d = length(p);
 
-    /* a wavefront slows as it spends itself */
-    float reach = pow(age, 0.62);
-    float radius = reach * u_res.y * 0.27;
-    float width = 1.05 + age * 2.0;
+    /* The wavefront spends itself as it travels: fast out, slow settle. */
+    float reach = 1.0 - pow(1.0 - age, 2.7);
+    float radius = reach * unit * mix(0.20, 0.34, strength) + unit * 0.012;
 
-    float core = exp(-pow((d - radius) / width, 2.0));
-    float halo = exp(-pow((d - radius) / (width * 3.8), 2.0)) * 0.035;
+    /* 1 — soft paper wash under the whole flare, gone by mid-life. */
+    float washR = radius * 1.06;
+    float wash = (1.0 - smoothstep(washR * 0.35, washR, d)) * fade * 0.085 * mix(0.45, 1.0, loud);
+    over(col, alpha, INK_SHADOW, wash);
 
-    float t = atan(p.y, p.x) * 0.159 + age * 0.22 + float(i) * 0.11;
-    vec3 col = fringe(t);
+    /* 2 — die-cut ring: ink shadow first, paper body, warm leading edge. */
+    float halfW = mix(0.0022, 0.00075, age) * unit * mix(0.75, 1.25, strength);
+    float x = abs(d - radius);
 
-    float fade = pow(1.0 - age, 2.1) * rb.w;
-    float amt = clamp((core * 1.15 + halo) * fade, 0.0, 1.0);
+    float shadowRing = 1.0 - smoothstep(halfW * 0.85, halfW * 2.1, abs(length(p - vec2(unit * 0.0035, -unit * 0.0035)) - radius));
+    over(col, alpha, INK_SHADOW, shadowRing * fade * 0.32);
 
-    acc = col * amt + acc * (1.0 - amt);
-    a = amt + a * (1.0 - amt);
+    float body = 1.0 - smoothstep(halfW - aa * 2.0, halfW + aa * 2.0, x);
+    float heat = clamp(0.25 + 0.75 * (1.0 - age), 0.0, 1.0);
+    over(col, alpha, mix(INK_EMBER, INK_ACCENT, heat), body * fade * mix(0.55, 0.95, loud));
+
+    /* 3 — crisp ivory cut edge just outside the ring. */
+    float lipW = max(aa * 1.4, unit * 0.0011);
+    float lip = 1.0 - smoothstep(lipW, lipW + aa * 2.4, abs(d - radius - halfW * 0.95));
+    over(col, alpha, INK_PAPER, lip * fade * 0.5 * mix(0.4, 1.0, loud));
+
+    /* 4 — survey ticks fanning ahead of the front (select flare only). */
+    if (loud > 0.5 && age < 0.5) {
+      float ang = atan(p.y, p.x) / TAU + 0.5;
+      float spin = ang * 16.0;
+      float lane = fract(spin);
+      float tickMask = 1.0 - smoothstep(0.055, 0.16, abs(lane - 0.5));
+      float r0 = radius * 0.78;
+      float r1 = radius * 1.05;
+      float band = smoothstep(r0, r0 + unit * 0.004, d) * (1.0 - smoothstep(r1 - unit * 0.004, r1, d));
+      float tickFade = (1.0 - smoothstep(0.12, 0.5, age));
+      float ticks = tickMask * band * tickFade * strength;
+      over(col, alpha, mix(INK_ACCENT, INK_EMBER, fract(spin * 0.37)), ticks * 0.72);
+    }
+
+    /* 5 — short core flash right on the transmitter. */
+    if (loud > 0.5 && age < 0.42) {
+      float coreR = unit * (0.010 + 0.020 * reach);
+      float core = exp(-pow(d / max(coreR, 0.0001), 2.0)) * (1.0 - smoothstep(0.05, 0.42, age));
+      over(col, alpha, INK_PAPER, core * 0.85);
+      over(col, alpha, INK_ACCENT, core * 0.35);
+    }
   }
 
-  if (a < 0.004) discard;
-  gl_FragColor = vec4(acc / max(a, 0.0001), a);
+  if (alpha < 0.004) discard;
+  gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
 }`;
 
 function compile(gl, type, src) {
@@ -157,14 +208,16 @@ export class LiquidLayer {
     return { x: (p.x - rect.left) / rect.width, y: 1 - (p.y - rect.top) / rect.height };
   }
 
-  /* a tuned station lets out a short cluster of rings */
-  pulse(lon, lat, strength = 1) {
+  /* A tuned station lets out a cut-paper flare: a loud burst on selection,
+     a quiet pair of rings for the "still on air" beat. */
+  pulse(lon, lat, strength = 1, kind = 'select') {
     if (!this.gl || this.reduced) return;
     const n = this._at(lon, lat);
     if (!n) return;
     if (n.x < -0.15 || n.x > 1.15 || n.y < -0.15 || n.y > 1.15) return;
 
-    const spread = [0, 0.17, 0.34];
+    const loud = kind === 'select';
+    const spread = loud ? [0, 0.16, 0.32] : [0, 0.22];
     for (let i = 0; i < spread.length; i++) {
       const r = this.rings[this.slot];
       r.lon = lon;
@@ -172,7 +225,8 @@ export class LiquidLayer {
       r.x = n.x;
       r.y = n.y;
       r.t = this.time + spread[i];
-      r.s = strength * (0.92 - i * 0.22);
+      /* Sign is the variant flag: negative means the quiet on-air ring. */
+      r.s = (loud ? 1 : -1) * strength * (loud ? (0.98 - i * 0.2) : (0.62 - i * 0.16));
       this.slot = (this.slot + 1) % SLOTS;
     }
     this.kick();

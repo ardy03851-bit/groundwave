@@ -32,34 +32,57 @@ numeral. Selecting a station drops a red core with a thin paper ring.
 
 ## The WebGL work
 
-Three layers of GPU rendering:
+The interface is drawn as cut paper: flat matte fills, crisp die-cut edges, directional
+shadows, and no grain anywhere. Seven small shaders in `assets/js/fx/` carry that language
+across the atlas, mounted from a single place (`assets/js/effects.js`) so the controller
+never talks to a shader directly.
 
 1. **Vector map** — MapLibre GL draws OpenFreeMap's planet tiles through a custom paper
    cartographic style: pale sea, cream land, hairline coastlines, letterspaced place
    labels, and station geometry rendered as native GL layers rather than DOM markers.
 2. **Signal layer** — a full-screen canvas above the map, drawn only while a transmission
-   is marking itself. Choosing a station sends a short cluster of hairline rings outward
-   from its transmitter; each ring slows as it spends itself and dies out. The rings use
-   a restrained burnt-red ink tone and fine edges, so they read as a survey instrument
-   rather than a glow. They return softly every few seconds while the station is on air.
-   Nothing is drawn when the map is idle, and the whole layer is one shader pass.
-3. **On-air mark** — the player bar carries a small, matte radio seal: cream broadcast
-   arcs on an ink disc with the station accent at its core. Its restrained cadence is
-   smooth at the display refresh rate and only animates while connecting or playing;
-   there is no grain, shimmer, or idle render loop.
+   is marking itself. Choosing a station sends a cut-paper flare outward from its
+   transmitter: a soft paper wash, three die-cut rings each carrying an ink shadow and an
+   ivory cut edge, a fan of survey ticks and a short core flash, with a gouache flame
+   rising from the point. While the station stays on air a quiet pair of rings returns
+   every few seconds. Nothing is drawn when the map is idle, and the whole layer is one
+   shader pass.
+3. **Connection fire** — the player bar carries a paper flame instead of a level meter.
+   Its size and steadiness follow the measured link: offline (no flame), weak (a sputtering
+   ember), fair, strong, peak (a tall, still flame). The reading comes from
+   `navigator.connection` where it exists, from the real cost of the station-index download,
+   and from how the stream itself is buffering; a state change throws a short ignition
+   surge. The same state is written to `aria-label` and `title`, and without WebGL four
+   printed bars stand in.
 
-All three respect `prefers-reduced-motion`, and none of them respond to a finger dragged
-across the map.
+### Across the interface
 
-At startup, a small radio-and-fire mark and a layered paper curtain frame the loader.
-The mark spins above the title while a paper meter underneath carries the real
-station-index progress — there is only ever one progress readout on screen, and the
-shader curtain stays a plain sheet so nothing is drawn across the lettering. Once map
-data and controls are ready the curtain parts from the centre: five staggered cut-paper
-sheets with a slant, a bow and a clean edge shadow. Both temporary WebGL canvases are
-released after the reveal; a paper progress bar and static SVG mark remain as graceful
-fallbacks, and the reveal always completes — a watchdog hands control back to the app
-even if the GPU drops a frame or loses its context.
+- **Presses** — one shared canvas, one GL context, re-parented into whichever control was
+  pressed: a paper ripple for controls, a stamp for the transport and genre chips. The
+  fallback is the old CSS ripple.
+- **Search** — the field wakes a paper tuner while it is in use; the scan head slides to
+  whatever result is highlighted, and locks with a ping when one is chosen.
+- **Save** — the bookmark button *is* a cut-paper badge: an ink disc that fills with the
+  signal red and stamps a cream tick when a station is saved.
+- **Volume** — a circular paper dial (drag anywhere on it) with the native range input kept
+  behind it for keyboard and assistive technology.
+- **Labels** — the panel title and the station name get a scissor-cut tape that sweeps in
+  when the panel or the station changes.
+- **Map** — a short paper flare burns at the transmitter you just tuned.
+
+All of them respect `prefers-reduced-motion`, none respond to a finger dragged across the
+map, and none keep a render loop alive while idle.
+
+At startup, a small radio-and-fire mark and a layered paper curtain frame the loader. The
+mark spins above the title while a cut-paper bay underneath fills with the real
+station-index progress. The bay is not a decoration: it is measured from the live DOM
+progress rule, so it sits exactly where the readable meter sits and can never be drawn
+across the lettering — and the same line becomes the seam the sheets part along, so the
+progress rule reads as the incision that opens the atlas. The curtain opens across five
+staggered cut-paper sheets with a slant, a bow and a clean edge shadow. Both temporary
+WebGL canvases are released after the reveal; a paper progress bar and static SVG mark
+remain as graceful fallbacks, and the reveal always completes — a watchdog hands control
+back to the app even if the GPU drops a frame or loses its context.
 
 ## Station logos
 

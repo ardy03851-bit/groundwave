@@ -222,7 +222,7 @@
                 float rLen = length(p);
 
                 // Early out outside emblem + motion-blur arc sweep radius
-                if (rLen > 0.36) {
+                if (rLen > 0.40) {
                     gl_FragColor = vec4(0.0);
                     return;
                 }
@@ -239,7 +239,10 @@
                 // Normalized fake motion-blur intensity driven directly by spin speed
                 float blurAmt = smoothstep(2.0, 22.0, abs(omega));
                 float lagMax = clamp(omega * 0.030, -0.88, 0.88);
-                float spinScale = 1.0 + 0.055 * blurAmt;
+                /* A wider emblem on a wider throw: the base scale draws the mark
+                   larger inside its box, and the spin pushes it out further at
+                   peak velocity so the whip reads as a big gesture on paper. */
+                float spinScale = 0.90 + 0.150 * blurAmt;
 
                 // Velocity-adaptive angular smear trail behind the spinning emblem
                 vec3 trailCol = vec3(0.0);
@@ -247,12 +250,13 @@
                 float wSum = 0.0;
 
                 if (blurAmt > 0.005) {
-                    for (int i = 1; i <= 10; i++) {
-                        float f = float(i) * 0.1;
+                    for (int i = 1; i <= 6; i++) {
+                        float f = float(i) / 6.0;
                         float sampAngle = angle - lagMax * f;
                         vec2 pSamp = rot2(p, -sampAngle) / spinScale;
-                        // Progressively soften trailing samples so taps blend into smooth blur
-                        float aaSamp = aa * (1.0 + f * 18.0 * blurAmt);
+                        // Kept deliberately tight: a short, crisp trail instead of a
+                        // soft smudge, so the emblem stays readable while it whips.
+                        float aaSamp = aa * (1.0 + f * 6.0 * blurAmt);
 
                         vec3 sCol;
                         float sAlpha;
@@ -265,7 +269,7 @@
                     }
 
                     if (wSum > 0.0001) {
-                        float normScale = (0.78 * blurAmt) / wSum;
+                        float normScale = (0.46 * blurAmt) / wSum;
                         trailCol *= normScale;
                         trailAlpha = clamp(trailAlpha * normScale, 0.0, 0.82);
                     }
@@ -273,12 +277,13 @@
 
                 // Primary hero layer (slightly softened only during peak whip velocity)
                 vec2 pHero = rot2(p, -angle) / spinScale;
-                float aaHero = aa * (1.0 + 2.4 * blurAmt);
+                float aaHero = aa * (1.0 + 0.8 * blurAmt);
                 vec3 heroCol;
                 float heroAlpha;
                 evalLogo(pHero, aaHero, theta, heroCol, heroAlpha);
 
-                float heroOpacity = mix(1.0, 0.92, blurAmt);
+                /* The hero never dims: the trail behind it does the motion work. */
+                float heroOpacity = 1.0;
                 heroCol *= heroOpacity;
                 heroAlpha *= heroOpacity;
 
@@ -288,13 +293,13 @@
 
                 // Stylized animated fake motion-blur speed arcs around perimeter
                 if (blurAmt > 0.01) {
-                    float m1 = taperedArcMask(p, rLen, 0.246, angle + 0.90 * dir, mix(0.05, 0.56, blurAmt), 0.0085 * blurAmt, dir, aa) * 0.88;
+                    float m1 = taperedArcMask(p, rLen, 0.258, angle + 0.90 * dir, mix(0.05, 0.56, blurAmt), 0.0062 * blurAmt, dir, aa) * 0.80;
                     overLayer(col, alpha, mix(COLOR_INNER, COLOR_CORE, 0.52), m1);
 
-                    float m2 = taperedArcMask(p, rLen, 0.278, angle + PI + 0.40 * dir, mix(0.05, 0.72, blurAmt), 0.0102 * blurAmt, dir, aa) * 0.82;
+                    float m2 = taperedArcMask(p, rLen, 0.296, angle + PI + 0.40 * dir, mix(0.05, 0.72, blurAmt), 0.0074 * blurAmt, dir, aa) * 0.74;
                     overLayer(col, alpha, mix(COLOR_OUTER, COLOR_MID, 0.45), m2);
 
-                    float m3 = taperedArcMask(p, rLen, 0.312, angle + 2.15 * dir, mix(0.04, 0.48, blurAmt), 0.0068 * blurAmt, dir, aa) * 0.65;
+                    float m3 = taperedArcMask(p, rLen, 0.336, angle + 2.15 * dir, mix(0.04, 0.48, blurAmt), 0.0052 * blurAmt, dir, aa) * 0.58;
                     overLayer(col, alpha, COLOR_KNOB, m3);
                 }
 
