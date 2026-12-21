@@ -150,7 +150,9 @@ a:hover { text-decoration-color: var(--ink); }
   left: -1px;
   right: -1px;
   max-height: min(52vh, 420px);
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   background: var(--paper-2);
   border: 1px solid var(--rule-2);
   border-radius: var(--r);
@@ -261,7 +263,7 @@ a:hover { text-decoration-color: var(--ink); }
 .mapcontrols {
   position: absolute;
   right: var(--gutter);
-  bottom: calc(var(--bar-h) + 24px);
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   z-index: 18;
   display: flex;
   flex-direction: column;
@@ -294,7 +296,7 @@ a:hover { text-decoration-color: var(--ink); }
 .credits {
   position: absolute;
   left: var(--gutter);
-  bottom: 10px;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   z-index: 15;
   display: flex;
   align-items: center;
@@ -309,7 +311,9 @@ a:hover { text-decoration-color: var(--ink); }
   pointer-events: none;
   transition: bottom 200ms var(--ease);
 }
-.app.has-player .credits { bottom: calc(var(--bar-h) + 10px); }
+.app.has-player .credits { bottom: calc(var(--bar-h) + 10px + env(safe-area-inset-bottom, 0px)); }
+.app.has-player .mapcontrols { bottom: calc(var(--bar-h) + 24px + env(safe-area-inset-bottom, 0px)); }
+.app.has-player .toast { bottom: calc(var(--bar-h) + 24px + env(safe-area-inset-bottom, 0px)); }
 .credits__dot { opacity: 0.55; }
 
 /* ---------------- panel ---------------- */
@@ -868,9 +872,12 @@ a:hover { text-decoration-color: var(--ink); }
 }
 .volume__slider::-webkit-slider-runnable-track {
   height: 2px;
-  background: var(--rule-2);
+  background: linear-gradient(to right,
+    var(--ink) var(--fill, 80%),
+    var(--rule-2) var(--fill, 80%));
 }
 .volume__slider::-moz-range-track { height: 2px; background: var(--rule-2); }
+.volume__slider::-moz-range-progress { height: 2px; background: var(--ink); }
 .volume__slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 10px;
@@ -893,7 +900,7 @@ a:hover { text-decoration-color: var(--ink); }
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(var(--bar-h) + 24px);
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   z-index: 60;
   padding: 8px 13px;
   background: var(--ink);
@@ -1010,15 +1017,15 @@ a:hover { text-decoration-color: var(--ink); }
   .pbtn { width: 32px; height: 32px; }
   .pbtn--play { width: 38px; height: 38px; }
   .volume__slider { display: none; }
-  .toast { bottom: calc(var(--bar-h) + 16px); }
-  .mapcontrols { bottom: calc(var(--bar-h) + 16px); }
+  .toast { bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .mapcontrols { bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .app.has-player .toast { bottom: calc(var(--bar-h) + 16px + env(safe-area-inset-bottom, 0px)); }
+  .app.has-player .mapcontrols { bottom: calc(var(--bar-h) + 16px + env(safe-area-inset-bottom, 0px)); }
   .empty { padding: 32px 20px; }
 }
 
 @media (max-height: 560px) and (orientation: landscape) {
   :root { --bar-h: 62px; }
-  .chips { top: calc(env(safe-area-inset-top, 0px) + 10px); left: 46%; }
-  .panel { top: 64px; bottom: calc(var(--bar-h) + 8px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1155,6 +1162,12 @@ a:hover { text-decoration-color: var(--ink); }
   font-weight: 600;
 }
 .loader__retry:hover { background: var(--paper-3); }
+.loader__noscript {
+  margin: 22px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
 
 @media (max-width: 900px) {
   .tbtn { min-height: 42px; }
@@ -1189,7 +1202,7 @@ a:hover { text-decoration-color: var(--ink); }
   background: var(--paper);
   background-image: none;
 }
-.loader.is-revealing { background: transparent; }
+.loader.has-curtain.is-revealing { background: transparent; }
 .loader__inner {
   position: relative;
   z-index: 2;
@@ -1249,7 +1262,7 @@ a:hover { text-decoration-color: var(--ink); }
 .loader__foot { margin-top: 12px; }
 .loader.is-error .loader__percent,
 .loader.is-error .loader__status { color: var(--accent); }
-.loader.is-completing { background: transparent; }
+.loader.has-curtain.is-completing { background: transparent; }
 .loader.is-completing .loader__brand { animation: radioLogoDepart 260ms cubic-bezier(0.2, 0.76, 0.24, 1) both; }
 .loader.is-completing .loader__bar span { animation: progressFinish 260ms ease-out both; }
 @keyframes progressFinish {
@@ -1315,5 +1328,34 @@ a:hover { text-decoration-color: var(--ink); }
 @media (min-width: 701px) {
   .app.panel-open .mapcontrols {
     right: calc(var(--gutter) + var(--panel-w) + 14px + env(safe-area-inset-right, 0px));
+  }
+}
+
+/* ---------------- short landscape phones ---------------- */
+
+/* Landscape phones have no vertical room, so an earlier rule parked the genre
+   row on the same line as the search field and the page buttons — which put
+   two rows of controls on top of each other. Give the chips their own line
+   under the bar and move the panel down to match. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .topbar { padding-top: calc(env(safe-area-inset-top, 0px) + 8px); }
+  .chips {
+    top: calc(env(safe-area-inset-top, 0px) + 56px);
+    left: calc(var(--gutter) + env(safe-area-inset-left, 0px));
+    right: calc(var(--gutter) + env(safe-area-inset-right, 0px));
+  }
+  .panel {
+    top: calc(env(safe-area-inset-top, 0px) + 100px);
+    bottom: calc(var(--bar-h) + 8px + env(safe-area-inset-bottom, 0px));
+  }
+  .credits { display: none; }
+}
+
+/* Narrow enough that the search field drops to its own line in the bar. */
+@media (max-height: 560px) and (orientation: landscape) and (max-width: 620px) {
+  .chips { top: calc(env(safe-area-inset-top, 0px) + 102px); }
+  .panel {
+    top: calc(env(safe-area-inset-top, 0px) + 146px);
+    bottom: calc(var(--bar-h) + 6px + env(safe-area-inset-bottom, 0px));
   }
 }

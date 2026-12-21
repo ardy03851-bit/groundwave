@@ -8,6 +8,17 @@ const ACCENT = '#b0431d';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
+/* If the cartographic style cannot arrive (offline, blocked tile host), the
+   atlas still opens: plain paper, hairline coastlines are lost but every
+   transmitter, cluster and hit target is drawn by the layers below. */
+const FALLBACK_STYLE = {
+  version: 8,
+  name: 'Groundwave paper',
+  sources: {},
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#e7e1d2' } }]
+};
+
 export class StationMap {
   constructor({ container, onSelect, onViewChange, onClusterZoom }) {
     this.onSelect = onSelect;
@@ -48,9 +59,30 @@ export class StationMap {
         console.warn('Map error', e.error.message);
       }
     });
+
+    /* A style that never parses never fires 'load'. Give it a fair chance,
+       then swap in the paper fallback so the stations are still reachable. */
+    this._styleGuard = setTimeout(() => this._useFallbackStyle(), 12000);
+  }
+
+  _useFallbackStyle() {
+    if (this._started || this._fellBack) return;
+    this._fellBack = true;
+    console.warn('Map style did not load; using the paper fallback');
+    try {
+      this.map.once('style.load', () => this._onLoad());
+      this.map.setStyle(FALLBACK_STYLE);
+    } catch (err) {
+      /* the map is beyond saving here; the UI still works */
+    }
   }
 
   _onLoad() {
+    if (this._started) return;
+    this._started = true;
+    this.loaded = true;
+    clearTimeout(this._styleGuard);
+
     const map = this.map;
 
     map.addSource('stations', {
@@ -143,7 +175,6 @@ export class StationMap {
       }
     });
 
-    this.loaded = true;
     const stationsSource = map.getSource('stations');
     if (stationsSource && this.pendingData) stationsSource.setData(this.pendingData);
     this.setGenre(this.genre);
@@ -205,6 +236,7 @@ export class StationMap {
   setData(geojson) {
     this.pendingData = geojson;
     const src = this.map.getSource('stations');
+    /* if the style is still arriving, _onLoad applies pendingData itself */
     if (src) src.setData(geojson);
   }
 

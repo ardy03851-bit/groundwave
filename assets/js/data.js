@@ -64,6 +64,7 @@ async function fetchJSON(path, timeoutMs = 20000, attempts = 2) {
 }
 
 export async function loadData(onProgress = () => {}) {
+  if (stations.length) return stations;
   onProgress(0.08, 'Contacting the station index');
   // Country labels are useful but not required for startup. Let the atlas open
   // with station codes if this small secondary index is temporarily unavailable.
@@ -79,20 +80,35 @@ export async function loadData(onProgress = () => {}) {
   genreCounts = {};
   for (let i = 0; i < rawStations.length; i++) {
     const r = rawStations[i];
-    const country = countries[r[2]] ? countries[r[2]][0] : r[2];
-    const tags = r[7] ? r[7].split(',').filter(Boolean) : [];
+    if (!Array.isArray(r) || !r[0] || !r[1]) continue;
+
+    /* Coordinates come from an open directory, so a handful of rows carry a
+       swapped or out-of-range pair. A latitude past the poles cannot be
+       projected, and one bad feature is enough to bend the whole map. */
+    let lat = Number(r[3]);
+    let lon = Number(r[4]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    if (Math.abs(lat) > 90 && Math.abs(lon) <= 90) {
+      const swap = lat;
+      lat = lon;
+      lon = swap;
+    }
+    if (Math.abs(lat) > 85 || Math.abs(lon) > 180) continue;
+
+    const country = countries[r[2]] ? countries[r[2]][0] : (r[2] || 'Unknown');
+    const tags = r[7] ? String(r[7]).split(',').filter(Boolean) : [];
     const genre = r[8] || 'other';
-    const name = r[0];
+    const name = String(r[0]);
     const st = {
-      id: i,
+      id: stations.length,
       name,
-      url: 'https://' + r[1],
+      url: 'https://' + String(r[1]).replace(/^https?:\/\//, ''),
       cc: r[2],
       country,
-      lat: r[3],
-      lon: r[4],
-      bitrate: r[5],
-      votes: r[6],
+      lat,
+      lon,
+      bitrate: Number(r[5]) || 0,
+      votes: Number(r[6]) || 0,
       tags,
       genre,
       logo: r[9] || '',
