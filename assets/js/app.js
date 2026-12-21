@@ -109,7 +109,6 @@ async function boot() {
   syncVolumeUI();
 
   bindUI();
-  bindLiquidInput();
   syncMapPadding();
 
   const deep = readHash();
@@ -377,30 +376,11 @@ function pulseAtStation(strength = 1) {
 function syncSignalPulse() {
   const live = player && player.station && player.status === 'playing';
   if (live && !pulseTimer) {
-    pulseTimer = setInterval(() => pulseAtStation(0.62), 4600);
+    pulseTimer = setInterval(() => pulseAtStation(0.5), 5200);
   } else if (!live && pulseTimer) {
     clearInterval(pulseTimer);
     pulseTimer = null;
   }
-}
-
-function bindLiquidInput() {
-  if (!liquid) return;
-  const el = $('map');
-  if (!el) return;
-  let held = false;
-  el.addEventListener('pointermove', (e) => {
-    /* the bead is for contact, not for a hovering mouse */
-    if (e.pointerType === 'mouse' ? e.buttons > 0 : true) liquid.move(e.clientX, e.clientY);
-  }, { passive: true });
-  el.addEventListener('pointerdown', (e) => {
-    held = true;
-    liquid.move(e.clientX, e.clientY);
-  }, { passive: true });
-  const up = () => { held = false; liquid.release(); };
-  el.addEventListener('pointerup', up, { passive: true });
-  el.addEventListener('pointercancel', up, { passive: true });
-  el.addEventListener('pointerleave', up, { passive: true });
 }
 
 function togglePlay() {

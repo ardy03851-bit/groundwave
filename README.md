@@ -37,17 +37,17 @@ Three layers of GPU rendering:
 1. **Vector map** — MapLibre GL draws OpenFreeMap's planet tiles through a custom paper
    cartographic style: pale sea, cream land, hairline coastlines, letterspaced place
    labels, and station geometry rendered as native GL layers rather than DOM markers.
-2. **Liquid layer** — a full-screen canvas above the map that draws a bead of dark liquid
-   under your finger as you drag the atlas. The bead has a domed body, a specular crest,
-   a cast shadow and a thin iridescent meniscus; it stretches along its direction of travel
-   and settles back into a circle when you stop. Choosing a station sends prismatic rings
-   outward from its transmitter, and they keep arriving softly while it is on air.
-   Nothing is drawn while the map is idle, and the whole layer is one shader pass.
-3. **Signal droplet** — the player bar holds a second liquid volume. It breathes, ripples
-   with the playback level, and carries the same prismatic rim at 54px.
+2. **Signal layer** — a full-screen canvas above the map, drawn only while a transmission
+   is marking itself. Choosing a station sends a short cluster of hairline rings outward
+   from its transmitter; each ring slows as it spends itself and dies out. The rings are
+   ink hairlines carrying a faint chromatic fringe, so they read as a survey instrument
+   rather than a glow. They return softly every few seconds while the station is on air.
+   Nothing is drawn when the map is idle, and the whole layer is one shader pass.
+3. **Signal droplet** — the player bar holds a small liquid volume. It breathes, ripples
+   with the playback level, and carries a prismatic rim at 54px.
 
-All three respect `prefers-reduced-motion`; the liquid layer draws nothing at all when
-motion is reduced.
+All three respect `prefers-reduced-motion`, and none of them respond to a finger dragged
+across the map.
 
 ## Station logos
 
