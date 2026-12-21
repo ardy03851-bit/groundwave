@@ -16,6 +16,7 @@
      cutscene       the entry                 — one burn, once a session
      deck           the player transport      — cut-paper back/play/forward
      beacon         the on-air dot            — one dot, harmonic rings
+     fields         every text field          — keystroke fire, one canvas
 
    Every mount is defensive: a missing global, a lost context or a throw while
    constructing leaves the plain DOM control exactly as it was. */
@@ -161,6 +162,29 @@ export class AtlasEffects {
     if (this.tuning && typeof this.tuning.triggerPing === 'function') {
       this.tuning.triggerPing(0.5, 0.5);
     }
+  }
+
+  /* ---------------- text fields ---------------- */
+
+  /* One canvas for every text field on the page: it follows whichever field
+     has focus. Nothing is drawn while the page is idle, and calm mode draws a
+     single still instead of a loop. */
+  mountFields(root) {
+    if (this.fields || !has(window, 'WebGLPaperFieldFire')) {
+      if (this.fields) this.fields.setPaused(this.reduced);
+      return this.fields || null;
+    }
+    this.fields = guard('field fire', () => new window.WebGLPaperFieldFire({
+      root: root || document.body,
+      ignoreReduced: false
+    }));
+    if (!this.fields || !this.fields.ready) {
+      if (this.fields && this.fields.destroy) this.fields.destroy();
+      this.fields = null;
+      return null;
+    }
+    this.fields.setPaused(this.reduced);
+    return this.fields;
   }
 
   /* ---------------- save badge ---------------- */
@@ -476,6 +500,7 @@ export class AtlasEffects {
     kill(this.deck);
     kill(this.beacon);
     kill(this.intro);
+    kill(this.fields);
     this.highlights.forEach(kill);
     this.highlights.clear();
     if (this.connection) this.connection.destroy();
@@ -488,6 +513,7 @@ export class AtlasEffects {
     this.deck = null;
     this.beacon = null;
     this.intro = null;
+    this.fields = null;
     this.connection = null;
     this.emberHost = null;
     this.deckHost = null;

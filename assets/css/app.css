@@ -1711,3 +1711,271 @@ html[data-paper='dusk'] {
   --rule: #cbc2ad;
   --rule-2: #b3a892;
 }
+
+/* ============================================================================
+   Live video — the blue dots, the preview, the stage
+   ========================================================================= */
+
+/* The one cool colour in the atlas, shared by the map layer, the chip and the
+   stage so the colour means the same thing everywhere. */
+:root { --video: #2c5b7d; --video-soft: rgba(44, 91, 125, 0.1); }
+
+.chip--video { padding-left: 0; }
+.chip__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--video);
+  translate: 0 -1px;
+}
+.chip--video[aria-pressed='true'] { border-bottom-color: var(--video); color: var(--ink); }
+.chip--video[aria-pressed='true'] .chip__n { color: var(--video); }
+
+/* The panel block: a printed card that explains itself before you press it. */
+.video {
+  margin: 14px 0 4px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r);
+  background: var(--paper-2);
+  box-shadow: 0 1px 0 var(--rule-2);
+  overflow: hidden;
+}
+.video.is-live { border-color: var(--video); box-shadow: 0 0 0 1px var(--video); }
+.video__stage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: var(--paper-3);
+  display: grid;
+  place-items: center;
+}
+.video__cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 7px;
+  padding: 10px;
+  text-align: center;
+}
+.video__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--video);
+}
+.video__tagdot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--video);
+}
+.video.is-live .video__tagdot { animation: videoPulse 1.8s var(--ease) infinite; }
+@keyframes videoPulse { 50% { opacity: 0.3; } }
+.video__hint {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-3);
+  max-width: 22ch;
+}
+.video.is-failed .video__hint { color: var(--accent); }
+.video__play {
+  margin-top: 2px;
+  padding: 8px 15px;
+  min-height: 34px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--paper-2);
+  background: var(--video);
+  border-radius: var(--r);
+  transition: background var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+.video__play:hover { background: #234b68; }
+.video__play:disabled { background: var(--paper-4); color: var(--ink-2); cursor: not-allowed; }
+.video.is-live .video__play { background: var(--ink); }
+
+/* The stage: a floating picture that outlives panel re-renders. */
+.videostage {
+  position: absolute;
+  right: var(--gutter);
+  bottom: calc(var(--bar-h) + 18px + env(safe-area-inset-bottom, 0px));
+  z-index: 32;
+  width: min(360px, calc(100vw - var(--gutter) * 2));
+  background: var(--ink);
+  border-radius: var(--r);
+  overflow: hidden;
+  box-shadow: 0 18px 34px -20px rgba(20, 16, 8, 0.85), 0 0 0 1px rgba(244, 241, 231, 0.12);
+}
+.videostage__el {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  object-fit: contain;
+}
+.videostage__bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 7px 7px 11px;
+  color: var(--paper-2);
+}
+.videostage__live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #9fc4d9;
+}
+.videostage__dot { width: 6px; height: 6px; border-radius: 50%; background: #9fc4d9; }
+.videostage.is-live .videostage__dot { animation: videoPulse 1.8s var(--ease) infinite; }
+.videostage.is-waiting .videostage__live { color: var(--paper-4); }
+.videostage__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+.videostage__meta {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--paper-4);
+  white-space: nowrap;
+}
+.videostage__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r);
+  color: var(--paper-4);
+}
+.videostage__close:hover { background: rgba(244, 241, 231, 0.12); color: var(--paper-2); }
+.videostage__close svg { width: 15px; height: 15px; }
+
+/* On a phone the stage is a full-width band over the map, and the zoom stack
+   steps aside while a picture is up. */
+@media (max-width: 700px) {
+  .videostage {
+    left: var(--gutter);
+    right: var(--gutter);
+    width: auto;
+    bottom: calc(var(--bar-h) + 12px + env(safe-area-inset-bottom, 0px));
+  }
+  body.has-video .mapcontrols {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms var(--ease);
+  }
+}
+
+/* On a desktop the panel owns the right edge, so the picture sits to the left
+   of it — over the map, never over the station you are reading about. */
+@media (min-width: 701px) {
+  .videostage { bottom: calc(var(--bar-h) + 44px + env(safe-area-inset-bottom, 0px)); }
+  .app.panel-open .videostage {
+    right: calc(var(--gutter) + var(--panel-w) + 14px + env(safe-area-inset-right, 0px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .video.is-live .video__tagdot,
+  .videostage.is-live .videostage__dot { animation: none; }
+}
+
+/* ============================================================================
+   Control scale — the last word on how big the player furniture is.
+   Everything earlier in this file is a base; this block sets the sizes the
+   interface actually uses, per device class.
+   ========================================================================= */
+
+/* Phones keep the compact bar. The right-hand stack (signal, dial) is hidden
+   there anyway; this only matters for the transport and the save badge. */
+.player__save { width: 34px; height: 34px; }
+.player__save svg { width: 16px; height: 16px; }
+.pbtn { width: 46px; height: 46px; }
+.pbtn svg { width: 17px; height: 17px; }
+.pbtn--play { width: 52px; height: 52px; }
+.pbtn--play svg { width: 19px; height: 19px; }
+
+@media (min-width: 701px) {
+  /* A taller bar gives the deck and the dial room to be thumb-sized without
+     crowding the station name. */
+  :root { --bar-h: 84px; }
+  .player { gap: 22px; }
+  .pbtn { width: 50px; height: 50px; }
+  .pbtn--play { width: 56px; height: 56px; }
+  .pbtn--play svg { width: 21px; height: 21px; }
+  .player__save { width: 38px; height: 38px; }
+  .player__save svg { width: 18px; height: 18px; }
+  .transport__deck { width: 186px; height: 60px; }
+  .volume__knob { width: 64px; height: 64px; }
+  .player__signal { width: 52px; height: 52px; }
+}
+
+@media (min-width: 1181px) {
+  .transport__deck { width: 212px; height: 69px; }
+  .volume__knob { width: 72px; height: 72px; }
+  .player__signal { width: 58px; height: 58px; }
+  .pbtn { width: 54px; height: 54px; }
+  .pbtn--play { width: 60px; height: 60px; }
+}
+
+/* Tablets in portrait are the ones held in two hands: give the dial and the
+   deck a little more again, and let the volume slider breathe when there is no
+   dial to draw. */
+@media (min-width: 701px) and (max-width: 1180px) {
+  .transport__deck { width: 196px; height: 63px; }
+  .volume__knob { width: 68px; height: 68px; }
+  .volume.no-knob .volume__slider { width: 148px; height: 22px; }
+}
+
+/* The bar gets taller, so the things that float above it move with it. */
+.app.has-player .toast { bottom: calc(var(--bar-h) + 16px + env(safe-area-inset-bottom, 0px)); }
+.app.has-player .mapcontrols { bottom: calc(var(--bar-h) + 16px + env(safe-area-inset-bottom, 0px)); }
+
+/* A row that can show a picture carries the blue dot its map marker does. */
+.row__vdot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--video);
+  translate: 0 -1px;
+}
+.row--video .row__name { color: var(--ink); }
+.chip--video .chip__dot,
+.row__vdot { flex: none; }
+
+/* A phone's transport is the whole control surface, so the deck grows to a
+   proper thumb target (48px tall) and keeps its printed proportions. */
+@media (max-width: 700px) {
+  .transport__deck { width: 148px; height: 48px; }
+  .player__save { width: 36px; height: 36px; }
+}
+
+/* Touch targets for the video controls, and a focus ring that survives the
+   dark stage. */
+@media (max-width: 700px) {
+  .video__play { min-height: 44px; padding: 10px 20px; font-size: 13px; }
+  .videostage__close { width: 38px; height: 38px; }
+  .videostage__bar { padding: 6px 6px 6px 12px; }
+}
+.videostage__close:focus-visible,
+.video__play:focus-visible {
+  outline: 1.5px solid var(--paper-2);
+  outline-offset: 2px;
+}
+.video__play:focus-visible { outline-color: var(--ink); }

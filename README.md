@@ -29,11 +29,34 @@ numeral. Selecting a station drops a red core with a thin paper ring.
 - **When a station is off air**, the panel names it and offers stations on the same band
   nearby, ranked by signal and audience, so there is always something else to try
 - **Shuffle** — vote-weighted random pick from anywhere on the planet
+- **Live video, where a stream really has a picture** — see below
+
+## Live video
+
+The directory is a radio directory, so video is offered only where a stream might honestly
+carry a picture. `videoKind()` in `assets/js/data.js` looks at the stream itself — a `.m3u8`
+or `.mpd` manifest, a progressive `.mp4`/`.webm`/`.m4v`/`.ogv`, or a `.m3u` playlist — and
+nothing else: no names, no tags, no video-platform homepages. That is **seven** stations in
+this index out of 21,248, which is why they are worth marking.
+
+- They are drawn in signal blue (`#2c5b7d`) above the ink dots, carry the same blue dot in
+  the index list, and have a **Live video** chip that filters the map to them.
+- Selecting one offers a preview in the detail panel. Pressing it pauses the radio, resolves
+  a `.m3u` playlist to the stream inside it, attaches that stream to a real `<video>` and
+  waits for metadata. **Only `videoWidth > 0` is allowed to claim a picture.** Anything else
+  is reported in the panel and the radio comes straight back: sound only, HLS that this
+  browser cannot decode (everything but Safari and iOS, since no third-party demuxer is
+  shipped), a refusal, or no answer within nine seconds.
+- The preview lives in a floating stage above the player bar rather than inside the panel,
+  so re-rendering the panel — every save, every play state — cannot kill it. Closing it puts
+  the radio back exactly where it was; a dropped connection drops the picture and says so.
+
+There is no pretending in this feature. A blue dot is a *candidate*, and the stream decides.
 
 ## The WebGL work
 
 The interface is drawn as cut paper: flat matte fills, crisp die-cut edges, directional
-shadows, and no grain anywhere. Eleven small shaders in `assets/js/fx/` carry that
+shadows, and no grain anywhere. Twelve small shaders in `assets/js/fx/` carry that
 language across the atlas, mounted from a single place (`assets/js/effects.js`) so the
 controller never talks to a shader directly. Every one is a stand-alone classic script that
 registers itself on `window` and keeps its own Canvas 2D fallback.
@@ -48,7 +71,15 @@ registers itself on `window` and keeps its own Canvas 2D fallback.
    air a quiet pair of rings returns every few seconds. Rings only — the fire that used to
    rise here has moved to the entry. Nothing is drawn when the map is idle, and the whole
    layer is one shader pass.
-3. **Connection fire** — the player bar carries a paper flame instead of a level meter.
+3. **Field fire** — every text field carries the prompt-bar's keystroke flame, cut down to
+   the frame of the field: a cut-paper tongue lifting out of the bottom edge as each letter
+   lands, two faceted embers off its tip, a lip ripple along the hairline, a warm wash behind
+   the writing and a filament that travels the rim while the field is in use. It is one
+   canvas for the whole page rather than one per field, it follows whichever field has
+   focus, it draws nothing while the page is idle, and calm draws a single still. The site
+   already had the search tuner inside that field; the two are deliberately different
+   scales, so the bar reads as tuned *and* as written in.
+4. **Connection fire** — the player bar carries a paper flame instead of a level meter.
    Its size and steadiness follow the measured link: offline (no flame), weak (a sputtering
    ember), fair, strong, peak (a tall, still flame). The reading comes from
    `navigator.connection` where it exists, from the real cost of the station-index download,
@@ -113,8 +144,9 @@ three stored decisions and nothing else:
   its own canvas the same choice is pushed into the style as paint properties, so the sea
   and the page are always the same stock.
 - **Motion** — Full or Calm. Calm throws the same switch as `prefers-reduced-motion`: the
-  entry burn, press layer, search tuner, deck and beacon stand down; the controls, including
-  the volume dial, keep working.
+  entry burn, press layer, search tuner, deck, beacon and field fire stand down (the field
+  effect keeps a single still frame rather than a loop); the controls, including the volume
+  dial, keep working.
 - **Signal fire** — off leaves the player's printed signal bars instead of the flame.
 
 The choice is written to `localStorage` and re-applied by an inline script in `<head>` of

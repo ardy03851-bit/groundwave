@@ -5,6 +5,10 @@ import { GENRES } from './data.js';
 const INK = '#1e1c18';
 const PAPER = '#f3efe4';
 const ACCENT = '#b0431d';
+/* The one cool colour in the atlas. A station whose stream carries a picture
+   is a different species of dot, and it has to be findable at world zoom among
+   twenty thousand ink dots — so it is drawn larger, above them, in signal blue. */
+const VIDEO = '#2c5b7d';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
@@ -91,9 +95,14 @@ export class StationMap {
       cluster: true,
       clusterRadius: 40,
       clusterMaxZoom: 12,
-      clusterProperties: Object.fromEntries(
-        GENRES.map((g) => ['g_' + g.id, ['+', ['case', ['==', ['get', 'g'], g.id], 1, 0]]])
-      )
+      clusterProperties: {
+        /* How many video-capable stations a cluster holds, so the blue species
+           survives clustering. */
+        v_count: ['+', ['get', 'v']],
+        ...Object.fromEntries(
+          GENRES.map((g) => ['g_' + g.id, ['+', ['case', ['==', ['get', 'g'], g.id], 1, 0]]])
+        )
+      }
     });
 
     // individual transmitters: small ink dots with a paper halo
@@ -108,6 +117,22 @@ export class StationMap {
         'circle-opacity': 0.82,
         'circle-stroke-width': 1,
         'circle-stroke-color': 'rgba(243,239,228,0.85)'
+      }
+    });
+
+    /* Video-capable transmitters sit above the ink dots: a blue beacon with a
+       wider paper halo, so the eye can find them without a legend. */
+    map.addLayer({
+      id: 'stations-video',
+      type: 'circle',
+      source: 'stations',
+      filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'v'], 1]],
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 3.4, 6, 4.6, 10, 6, 13, 7.4],
+        'circle-color': VIDEO,
+        'circle-opacity': 0.95,
+        'circle-stroke-width': 1.6,
+        'circle-stroke-color': 'rgba(243,239,228,0.92)'
       }
     });
 
@@ -264,13 +289,14 @@ export class StationMap {
     const map = this.map;
     if (!map.getLayer('stations-dot')) return;
     const isAll = !genre || genre === 'all';
+    const isVideo = genre === 'video';
     const dotFilter = isAll
       ? ['!', ['has', 'point_count']]
-      : ['all', ['!', ['has', 'point_count']], ['==', ['get', 'g'], genre]];
-    const countExpr = isAll ? ['get', 'point_count'] : ['get', 'g_' + genre];
+      : ['all', ['!', ['has', 'point_count']], ['==', ['get', isVideo ? 'v' : 'g'], isVideo ? 1 : genre]];
+    const countExpr = isAll ? ['get', 'point_count'] : ['get', isVideo ? 'v_count' : 'g_' + genre];
     const clusterFilter = isAll
       ? ['has', 'point_count']
-      : ['all', ['has', 'point_count'], ['>', ['get', 'g_' + genre], 0]];
+      : ['all', ['has', 'point_count'], ['>', ['get', isVideo ? 'v_count' : 'g_' + genre], 0]];
 
     for (const id of ['stations-dot', 'stations-hit']) map.setFilter(id, dotFilter);
     for (const id of ['clusters-circle', 'clusters-label']) map.setFilter(id, clusterFilter);
@@ -281,11 +307,17 @@ export class StationMap {
     map.setLayoutProperty(
       'clusters-label',
       'text-field',
-      isAll ? ['get', 'point_count_abbreviated'] : ['to-string', ['get', 'g_' + genre]]
+      isAll ? ['get', 'point_count_abbreviated'] : ['to-string', ['get', isVideo ? 'v_count' : 'g_' + genre]]
     );
     map.setLayoutProperty('clusters-label', 'text-size', [
       'interpolate', ['linear'], countExpr, 1, 9.5, 400, 10.5, 2000, 11.5
     ]);
+    /* The blue layer only exists for the video lens and for "all". */
+    if (map.getLayer('stations-video')) {
+      map.setFilter('stations-video', isVideo || isAll
+        ? ['all', ['!', ['has', 'point_count']], ['==', ['get', 'v'], 1]]
+        : ['all', ['!', ['has', 'point_count']], ['==', ['get', 'v'], 1], ['==', ['get', 'g'], genre]]);
+    }
   }
 
   setSelected(station) {

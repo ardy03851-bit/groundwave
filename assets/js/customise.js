@@ -19,6 +19,7 @@ const state = {
   settings: readSettings(),
   wash: null,
   deck: null,
+  fields: null,
   washPlaying: true,
   savedTimer: null
 };
@@ -238,6 +239,19 @@ function wireStorage() {
   });
 }
 
+/* Every text field on the sheet — the name fields, the pair box — gets the
+   same keystroke flame the atlas search does. Calm stores a still, not a loop. */
+function mountFields() {
+  const Ctor = window.WebGLPaperFieldFire;
+  if (!Ctor) return;
+  try {
+    state.fields = new Ctor({ root: document.body });
+    if (state.fields && state.fields.setPaused) state.fields.setPaused(motionIsCalm(state.settings));
+  } catch (err) {
+    state.fields = null;
+  }
+}
+
 /* ---------------- boot ---------------- */
 
 function boot() {
@@ -249,6 +263,7 @@ function boot() {
   wireGroups();
   mountWash();
   mountDeck();
+  mountFields();
   wireStorage();
   /* Deck state and wash state start together. */
   if (state.deck && state.deck.setPlaying) state.deck.setPlaying(state.washPlaying);
