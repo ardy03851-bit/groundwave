@@ -1897,51 +1897,91 @@ html[data-paper='dusk'] {
 /* ============================================================================
    Control scale — the last word on how big the player furniture is.
    Everything earlier in this file is a base; this block sets the sizes the
-   interface actually uses, per device class.
+   interface actually uses, per device class. It is deliberately generous: the
+   player is the instrument of this page, so it is drawn at instrument scale.
    ========================================================================= */
 
-/* Phones keep the compact bar. The right-hand stack (signal, dial) is hidden
-   there anyway; this only matters for the transport and the save badge. */
-.player__save { width: 34px; height: 34px; }
-.player__save svg { width: 16px; height: 16px; }
-.pbtn { width: 46px; height: 46px; }
-.pbtn svg { width: 17px; height: 17px; }
-.pbtn--play { width: 52px; height: 52px; }
-.pbtn--play svg { width: 19px; height: 19px; }
+/* ---- phones: one bar, one deck, nothing else competing for the thumb ---- */
+@media (max-width: 700px) {
+  :root { --bar-h: 88px; }
+  .player { gap: 10px; }
+  .logo--player { width: 44px; height: 44px; }
+  .logo--player .logo__mono { font-size: 13px; }
+  .player__name { font-size: 15px; }
+  .player__sub { font-size: 10.5px; }
+  .transport__deck { width: 196px; height: 64px; }
+  .pbtn { width: 46px; height: 46px; }
+  .pbtn--play { width: 54px; height: 54px; }
+  .player__save { width: 40px; height: 40px; }
+}
+/* The smallest phones keep the deck big but leave the station name a line. */
+@media (max-width: 380px) {
+  .transport__deck { width: 178px; height: 58px; }
+  .player__name { font-size: 14px; }
+}
 
+/* ---- tablets and small laptops ---- */
 @media (min-width: 701px) {
-  /* A taller bar gives the deck and the dial room to be thumb-sized without
-     crowding the station name. */
-  :root { --bar-h: 84px; }
-  .player { gap: 22px; }
-  .pbtn { width: 50px; height: 50px; }
-  .pbtn--play { width: 56px; height: 56px; }
-  .pbtn--play svg { width: 21px; height: 21px; }
-  .player__save { width: 38px; height: 38px; }
-  .player__save svg { width: 18px; height: 18px; }
-  .transport__deck { width: 186px; height: 60px; }
-  .volume__knob { width: 64px; height: 64px; }
-  .player__signal { width: 52px; height: 52px; }
+  :root { --bar-h: 112px; }
+  .player { gap: 24px; }
+  .logo--player { width: 52px; height: 52px; }
+  .logo--player .logo__mono { font-size: 15px; }
+  .player__name { font-size: 16.5px; letter-spacing: -0.018em; }
+  .player__sub { font-size: 11px; }
+  .statusdot { width: 6px; height: 6px; }
+  .player__save { width: 42px; height: 42px; }
+  .player__save svg { width: 20px; height: 20px; }
+  .transport__deck { width: 296px; height: 96px; }
+  .pbtn { width: 66px; height: 66px; }
+  .pbtn svg { width: 24px; height: 24px; }
+  .pbtn--play { width: 76px; height: 76px; }
+  .pbtn--play svg { width: 28px; height: 28px; }
+  .volume__knob { width: 84px; height: 84px; }
+  .player__signal { width: 66px; height: 66px; }
+  .volume .iconbtn--sm { width: 42px; height: 42px; }
+  .volume .iconbtn--sm svg { width: 20px; height: 20px; }
+  .player__right { gap: 20px; }
+  .player__right::before { height: 34px; }
 }
 
+/* ---- the big screen gets the big instrument ---- */
 @media (min-width: 1181px) {
-  .transport__deck { width: 212px; height: 69px; }
-  .volume__knob { width: 72px; height: 72px; }
-  .player__signal { width: 58px; height: 58px; }
-  .pbtn { width: 54px; height: 54px; }
-  .pbtn--play { width: 60px; height: 60px; }
+  :root { --bar-h: 136px; }
+  .player { gap: 30px; }
+  .logo--player { width: 60px; height: 60px; }
+  .logo--player .logo__mono { font-size: 18px; }
+  .player__name { font-size: 19px; }
+  .player__sub { font-size: 12px; }
+  .player__save { width: 48px; height: 48px; }
+  .player__save svg { width: 23px; height: 23px; }
+  .transport__deck { width: 372px; height: 120px; }
+  .pbtn { width: 80px; height: 80px; }
+  .pbtn svg { width: 30px; height: 30px; }
+  .pbtn--play { width: 90px; height: 90px; }
+  .pbtn--play svg { width: 34px; height: 34px; }
+  .volume__knob { width: 100px; height: 100px; }
+  .player__signal { width: 84px; height: 84px; }
+  .volume .iconbtn--sm { width: 48px; height: 48px; }
+  .volume .iconbtn--sm svg { width: 23px; height: 23px; }
+  .player__right { gap: 26px; }
+  .player__right::before { height: 44px; }
 }
 
-/* Tablets in portrait are the ones held in two hands: give the dial and the
-   deck a little more again, and let the volume slider breathe when there is no
-   dial to draw. */
-@media (min-width: 701px) and (max-width: 1180px) {
-  .transport__deck { width: 196px; height: 63px; }
-  .volume__knob { width: 68px; height: 68px; }
-  .volume.no-knob .volume__slider { width: 148px; height: 22px; }
+/* ---- and a desk monitor gets a deck you could conduct with ---- */
+@media (min-width: 1600px) {
+  :root { --bar-h: 148px; }
+  .transport__deck { width: 420px; height: 136px; }
+  .volume__knob { width: 110px; height: 110px; }
+  .player__signal { width: 92px; height: 92px; }
+  .player__name { font-size: 20px; }
 }
 
-/* The bar gets taller, so the things that float above it move with it. */
+/* Without a dial, the plain slider has to carry the same weight. */
+@media (min-width: 701px) {
+  .volume.no-knob .volume__slider { width: 168px; height: 24px; }
+}
+
+/* The bar is tall now, so what floats above it moves with it. */
 .app.has-player .toast { bottom: calc(var(--bar-h) + 16px + env(safe-area-inset-bottom, 0px)); }
 .app.has-player .mapcontrols { bottom: calc(var(--bar-h) + 16px + env(safe-area-inset-bottom, 0px)); }
 
@@ -1959,13 +1999,6 @@ html[data-paper='dusk'] {
 .chip--video .chip__dot,
 .row__vdot { flex: none; }
 
-/* A phone's transport is the whole control surface, so the deck grows to a
-   proper thumb target (48px tall) and keeps its printed proportions. */
-@media (max-width: 700px) {
-  .transport__deck { width: 148px; height: 48px; }
-  .player__save { width: 36px; height: 36px; }
-}
-
 /* Touch targets for the video controls, and a focus ring that survives the
    dark stage. */
 @media (max-width: 700px) {
@@ -1979,3 +2012,19 @@ html[data-paper='dusk'] {
   outline-offset: 2px;
 }
 .video__play:focus-visible { outline-color: var(--ink); }
+
+/* A landscape phone has no room for a tall bar, but its controls still have to
+   be bigger than they were: half the height of the old desktop bar, all of the
+   deck. This wins over the device blocks above because it comes last. */
+@media (max-height: 560px) and (orientation: landscape) {
+  :root { --bar-h: 76px; }
+  .player { gap: 14px; }
+  .logo--player { width: 40px; height: 40px; }
+  .player__name { font-size: 14px; }
+  .player__sub { font-size: 10px; }
+  .transport__deck { width: 212px; height: 68px; }
+  .volume__knob { width: 58px; height: 58px; }
+  .player__signal { width: 52px; height: 52px; }
+  .volume .iconbtn--sm { width: 38px; height: 38px; }
+  .player__save { width: 38px; height: 38px; }
+}

@@ -265,10 +265,12 @@ html[data-motion='calm'] .cs__wash { display: none; }
 /* ---------------- deck ---------------- */
 
 .cs__deckwrap { flex: 0 0 auto; }
+/* The sheet's deck matches the atlas bar's instrument, not the old thumbnail:
+   it is the same printed deck, drawn at a size you can actually press. */
 .cs__deckwrap .transport__deck {
   display: block;
-  width: 156px;
-  height: 51px;
+  width: 232px;
+  height: 75px;
   touch-action: manipulation;
 }
 .cs__deckwrap .transport__deck.is-unavailable { display: none; }
@@ -305,3 +307,7 @@ html[data-motion='calm'] .cs__wash { display: none; }
 }
 
 .cs__deckfallback { margin-top: 8px; max-width: 22ch; }
+
+@media (max-width: 620px) {
+  .cs__deckwrap .transport__deck { width: 196px; height: 64px; }
+}

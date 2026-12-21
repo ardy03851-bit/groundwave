@@ -1259,13 +1259,24 @@ function toast(message) {
 }
 
 let lastPadding = '';
+/* The bar is measured, not assumed: it is 88px on a phone and 148px on a desk
+   monitor, and a station hidden underneath it cannot be tapped. */
+function barHeight() {
+  try {
+    const raw = window.getComputedStyle(document.documentElement).getPropertyValue('--bar-h');
+    const n = parseFloat(raw);
+    if (Number.isFinite(n) && n > 0) return n;
+  } catch (err) { /* no computed style: fall through */ }
+  return 88;
+}
+
 function syncMapPadding() {
   if (!map || !map.map) return;
   const wide = window.innerWidth > 700;
   const panelOpen = state.panel !== 'closed';
   const playerVisible = !!(player && player.station);
   const right = panelOpen && wide ? 368 : 0;
-  const bottom = playerVisible ? 88 : 24;
+  const bottom = playerVisible ? barHeight() + 4 : 24;
   const top = 72;
   const left = 0;
   const key = [top, right, bottom, left].join(',');
