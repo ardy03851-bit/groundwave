@@ -1452,6 +1452,8 @@ function bindUI() {
     const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName);
     if (e.key === 'Escape') {
       if (!$('searchResults').hidden) { closeSearch(); return; }
+      /* A picture closes first: it is the newest thing on screen. */
+      if (videoStateName !== 'idle') { closeVideo({ resume: true }); return; }
       if (state.panel !== 'closed') { closePanel(); return; }
     }
     if (typing) return;
